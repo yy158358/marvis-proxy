@@ -171,8 +171,8 @@ export default {
             <span class="me-sub">GitHub 主页</span>
           </span>
         </a>
-        <a class="me-repo" href="https://github.com/yy158358/Marvis-proxy-public" target="_blank" rel="noreferrer">
-          <span>Marvis-proxy-public</span><span class="me-arrow" aria-hidden="true">↗</span>
+        <a class="me-repo" href="https://github.com/yy158358/marvis-proxy" target="_blank" rel="noreferrer">
+          <span>marvis-proxy</span><span class="me-arrow" aria-hidden="true">↗</span>
         </a>
       </div>`));
 
