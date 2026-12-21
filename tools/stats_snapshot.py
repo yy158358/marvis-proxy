@@ -26,7 +26,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 API = "https://api.github.com"
-REPO = os.environ.get("GITHUB_REPOSITORY") or "yy158358/Marvis-proxy-public"
+REPO = os.environ.get("GITHUB_REPOSITORY") or "yy158358/marvis-proxy"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATS = os.path.join(ROOT, "stats")
 HISTORY = os.path.join(STATS, "history.json")
