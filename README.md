@@ -4,7 +4,7 @@
 
 **Marvis-proxy** — 把马维斯账号里的对话与文生图，封装成本机可用的 OpenAI / Anthropic 兼容接口，可一键接入 Magpie
 
-[![Release](https://img.shields.io/github/v/release/yy158358/Marvis-proxy-public?sort=semver&style=flat-square&color=1f6feb)](https://github.com/yy158358/Marvis-proxy-public/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-1f6feb?style=flat-square)](LICENSE) [![Python](https://img.shields.io/badge/python-3.8%2B-1f6feb?style=flat-square)](https://www.python.org/) [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20Docker-6e7781?style=flat-square)](https://github.com/yy158358/Marvis-proxy-public#安装)
+[![Release](https://img.shields.io/github/v/release/yy158358/marvis-proxy?sort=semver&style=flat-square&color=1f6feb)](https://github.com/yy158358/marvis-proxy/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-1f6feb?style=flat-square)](LICENSE) [![Python](https://img.shields.io/badge/python-3.8%2B-1f6feb?style=flat-square)](https://www.python.org/) [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20Docker-6e7781?style=flat-square)](https://github.com/yy158358/marvis-proxy#安装)
 
 </div>
 
@@ -35,7 +35,7 @@
 
 ## 快速开始
 
-1. **下载**：去 [Releases](https://github.com/yy158358/Marvis-proxy-public/releases) 下对应平台的包——Windows 用 `zip`，Linux / Termux / Docker 用 `tar.gz`，解压。
+1. **下载**：去 [Releases](https://github.com/yy158358/marvis-proxy/releases) 下对应平台的包——Windows 用 `zip`，Linux / Termux / Docker 用 `tar.gz`，解压。
 2. **体检**：`python3 deploy/check.py`，显示「全部就绪」就能出票。
 3. **启动**：`sh run.sh start`（Windows 用 `run.bat`，Linux 可 `sudo sh install.sh --systemd` 装服务）。
 4. **接线**：打开 <http://127.0.0.1:8088/> → 账号池「＋加号」扫码登录 → 密钥「新建」拿 key → 填进任意兼容客户端。
@@ -253,12 +253,12 @@ python3 tools/qimei36_gen.py --assign            # 给还没有指纹的账号�
 
 Magpie 官方的导入链接，打开后先展示要添加的内容，按「添加」才保存：
 
-[→ 把 Marvis Proxy 添加到 Magpie](https://usemagpie.ai/import#name=Marvis%20Proxy&id=marvis-proxy&chat=http%3A%2F%2F127.0.0.1%3A8088%2Fv1&anthropic=http%3A%2F%2F127.0.0.1%3A8088&website=https%3A%2F%2Fgithub.com%2Fyy158358%2FMarvis-proxy-public&icon=https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2Fyy158358%2FMarvis-proxy-public%40main%2Fdocs%2Ficon.svg)
+[→ 把 Marvis Proxy 添加到 Magpie](https://usemagpie.ai/import#name=Marvis%20Proxy&id=marvis-proxy&chat=http%3A%2F%2F127.0.0.1%3A8088%2Fv1&anthropic=http%3A%2F%2F127.0.0.1%3A8088&website=https%3A%2F%2Fgithub.com%2Fyy158358%2Fmarvis-proxy&icon=https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2Fyy158358%2Fmarvis-proxy%40main%2Fdocs%2Ficon.svg)
 
 命令行也可以：
 
 ```sh
-magpie import "magpie://import?name=Marvis%20Proxy&id=marvis-proxy&chat=http%3A%2F%2F127.0.0.1%3A8088%2Fv1&anthropic=http%3A%2F%2F127.0.0.1%3A8088&website=https%3A%2F%2Fgithub.com%2Fyy158358%2FMarvis-proxy-public&icon=https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2Fyy158358%2FMarvis-proxy-public%40main%2Fdocs%2Ficon.svg"
+magpie import "magpie://import?name=Marvis%20Proxy&id=marvis-proxy&chat=http%3A%2F%2F127.0.0.1%3A8088%2Fv1&anthropic=http%3A%2F%2F127.0.0.1%3A8088&website=https%3A%2F%2Fgithub.com%2Fyy158358%2Fmarvis-proxy&icon=https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2Fyy158358%2Fmarvis-proxy%40main%2Fdocs%2Ficon.svg"
 ```
 
 导入后 Magpie 会问你要 API Key，填控制台「密钥」页里新建的那把就行。
