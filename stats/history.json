@@ -125,16 +125,26 @@
       "packages": 1089,
       "stars": 22,
       "total": 1282
+    },
+    {
+      "assets": 47,
+      "checksums": 197,
+      "date": "2026-12-27",
+      "forks": 6,
+      "open_issues": 0,
+      "packages": 1121,
+      "stars": 22,
+      "total": 1318
     }
   ],
   "latest": {
     "assets": 47,
-    "checksums": 193,
+    "checksums": 197,
     "forks": 6,
     "open_issues": 0,
-    "packages": 1089,
+    "packages": 1121,
     "stars": 22,
-    "total": 1282,
+    "total": 1318,
     "versions": {
       "v0.2.0": {
         "assets": {
@@ -165,22 +175,22 @@
       "v0.3.1": {
         "assets": {
           "SHA256SUMS": 2,
-          "marvis-proxy-0.3.1.tar.gz": 32,
-          "marvis-proxy-0.3.1.zip": 35
+          "marvis-proxy-0.3.1.tar.gz": 33,
+          "marvis-proxy-0.3.1.zip": 36
         },
         "checksums": 2,
-        "packages": 67,
-        "total": 69
+        "packages": 69,
+        "total": 71
       },
       "v0.3.2": {
         "assets": {
           "SHA256SUMS": 2,
-          "marvis-proxy-0.3.2.tar.gz": 36,
-          "marvis-proxy-0.3.2.zip": 35
+          "marvis-proxy-0.3.2.tar.gz": 37,
+          "marvis-proxy-0.3.2.zip": 36
         },
         "checksums": 2,
-        "packages": 71,
-        "total": 73
+        "packages": 73,
+        "total": 75
       },
       "v0.3.3": {
         "assets": {
@@ -245,64 +255,64 @@
       "v0.3.9": {
         "assets": {
           "SHA256SUMS": 8,
-          "marvis-proxy-0.3.9.tar.gz": 14,
-          "marvis-proxy-0.3.9.zip": 16
+          "marvis-proxy-0.3.9.tar.gz": 15,
+          "marvis-proxy-0.3.9.zip": 17
+        },
+        "checksums": 8,
+        "packages": 32,
+        "total": 40
+      },
+      "v0.4.0": {
+        "assets": {
+          "SHA256SUMS": 5,
+          "marvis-proxy-0.4.0.tar.gz": 22,
+          "marvis-proxy-0.4.0.zip": 10
+        },
+        "checksums": 5,
+        "packages": 32,
+        "total": 37
+      },
+      "v0.4.1": {
+        "assets": {
+          "SHA256SUMS": 28,
+          "marvis-proxy-0.4.1.tar.gz": 51,
+          "marvis-proxy-0.4.1.zip": 23
+        },
+        "checksums": 28,
+        "packages": 74,
+        "total": 102
+      },
+      "v0.4.2": {
+        "assets": {
+          "SHA256SUMS": 8,
+          "marvis-proxy-0.4.2.tar.gz": 14,
+          "marvis-proxy-0.4.2.zip": 16
         },
         "checksums": 8,
         "packages": 30,
         "total": 38
       },
-      "v0.4.0": {
-        "assets": {
-          "SHA256SUMS": 5,
-          "marvis-proxy-0.4.0.tar.gz": 21,
-          "marvis-proxy-0.4.0.zip": 9
-        },
-        "checksums": 5,
-        "packages": 30,
-        "total": 35
-      },
-      "v0.4.1": {
-        "assets": {
-          "SHA256SUMS": 28,
-          "marvis-proxy-0.4.1.tar.gz": 50,
-          "marvis-proxy-0.4.1.zip": 22
-        },
-        "checksums": 28,
-        "packages": 72,
-        "total": 100
-      },
-      "v0.4.2": {
-        "assets": {
-          "SHA256SUMS": 8,
-          "marvis-proxy-0.4.2.tar.gz": 13,
-          "marvis-proxy-0.4.2.zip": 15
-        },
-        "checksums": 8,
-        "packages": 28,
-        "total": 36
-      },
       "v0.4.3": {
         "assets": {
           "SHA256SUMS": 23,
-          "marvis-proxy-0.4.3.tar.gz": 19,
-          "marvis-proxy-0.4.3.zip": 39
+          "marvis-proxy-0.4.3.tar.gz": 20,
+          "marvis-proxy-0.4.3.zip": 40
         },
         "checksums": 23,
-        "packages": 58,
-        "total": 81
+        "packages": 60,
+        "total": 83
       },
       "v0.4.4": {
         "assets": {
-          "SHA256SUMS": 67,
-          "marvis-proxy-0.4.4.tar.gz": 90,
-          "marvis-proxy-0.4.4.zip": 124
+          "SHA256SUMS": 71,
+          "marvis-proxy-0.4.4.tar.gz": 98,
+          "marvis-proxy-0.4.4.zip": 134
         },
-        "checksums": 67,
-        "packages": 214,
-        "total": 281
+        "checksums": 71,
+        "packages": 232,
+        "total": 303
       }
     }
   },
-  "updated": "2026-12-26T07:23:00Z"
+  "updated": "2026-12-27T07:24:12Z"
 }
