@@ -75,6 +75,9 @@ jobs:
           }
           sh tools/tests/deploy_test.sh
 
+      - name: 账号池冒烟（10 项，纯内存，不碰真实库）
+        run: python3 tools/tests/pool_smoke.py
+
       - name: install.sh --check 不得改动工作区
         run: |
           sh deploy/linux/install.sh --check
