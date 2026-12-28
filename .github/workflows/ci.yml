@@ -67,11 +67,13 @@ jobs:
 
       - name: 部署回归（假仓库，26 项）
         run: |
-          if [ -f tools/tests/deploy_test.sh ]; then
-            sh tools/tests/deploy_test.sh
-          else
-            echo "仓库里没有 tools/tests/deploy_test.sh，跳过回归（发布包里请用 deploy/remote_test.sh）"
-          fi
+          # 脚本不在就失败。以前这里是静默 skip —— 目录重排把脚本挪走后，
+          # 整项回归一直没跑，而 job 仍然是绿的。
+          test -f tools/tests/deploy_test.sh || {
+            echo "::error::tools/tests/deploy_test.sh 不存在，部署回归无法执行"
+            exit 1
+          }
+          sh tools/tests/deploy_test.sh
 
       - name: install.sh --check 不得改动工作区
         run: |
