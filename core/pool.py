@@ -15,60 +15,13 @@
 import sys
 import json
 import os
-import time
 import threading
 
 from core.store import now
 
-_GEN_CACHE = []          # [模块 or None]，按文件路径加载 tools/qimei36_gen.py
-
-
-def _load_qimei_generator():
-    """加载离线 QIMEI36 生成器；文件不存在时返回 None。
-
-    它默认不进公开仓库（见 .gitignore），所以这里必须能优雅地"没有"。
-    """
-    if _GEN_CACHE:
-        return _GEN_CACHE[0]
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    path = os.path.join(root, "tools", "qimei36_gen.py")
-    mod = None
-    if os.path.exists(path):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("qimei36_gen", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    _GEN_CACHE.append(mod)
-    return mod
-
-def _gen_qimei36(budget=45.0):
-    """生成一枚新设备指纹。没有生成器或预算内拿不到时返回空串。
-
-    服务端偶发 ``code=-11``（临时拒绝、或填充帧没对齐的老客户端），重试比
-    直接放弃划算；但每次 fetch 是一次真实 HTTP，必须守住总预算：
-    加号在后台线程里跑，风控自愈则压在用户请求上，都不能无限等。
-    """
-    gen = _load_qimei_generator()
-    if gen is None:
-        sys.stderr.write("[pool] 没有 tools/qimei36_gen.py，无法生成设备指纹\n")
-        return ""
-    deadline = time.time() + max(3.0, float(budget))
-    last = None
-    for attempt in range(3):
-        left = deadline - time.time()
-        if left <= 1.5:                      # 剩这点时间连一次请求都不够，别开
-            break
-        try:
-            q36 = gen.fetch(timeout=int(min(15, left)))
-            if q36:
-                return str(q36).strip()
-        except Exception as e:
-            last = e
-        time.sleep(min(1.0 + attempt, max(0.0, deadline - time.time() - 1.0)))
-    if last is not None:
-        sys.stderr.write("[pool] 生成设备指纹失败：%r\n" % (last,))
-    return ""
-
+# 设备指纹不再生成，只从「真值池」分配：脚本注册出来的值上游只放行 1~2 次对话，
+# 之后恒 403/4100404，换任何参数都没用。池文件在 data_dir 下，PC 池优先。
+_POOL_EMPTY_NOTE = "真值池里没有空闲值：请补一枚真实设备的 qimei36（脚本生成的值会被风控）"
 
 class Pool(object):
     def __init__(self, store, config):
@@ -77,7 +30,6 @@ class Pool(object):
         self._lock = threading.Lock()          # 保护 refresh 单飞
         self._refreshing = set()                # openid
         self._inflight = {}                     # account_id -> 计数
-        self._q36_threads = {}                  # account_id -> 正在分配指纹的线程
 
     # ---------- 增删查 ----------
     def add_account(self, info, note=""):
@@ -111,57 +63,72 @@ class Pool(object):
         return account_id
 
     def _auto_qimei36(self, account_id):
-        """每次登录（新号入库 / 旧号重新登录）都换一枚独立设备指纹。
+        """给号分一枚设备指纹：只从真值池拿现成的，不再生成。
 
-        不阻塞加号、失败不影响账号可用：拿不到就留空，回退到全局
-        ``config.marvis_qimei36``。``config.auto_qimei36 = false`` 可关掉。
+        不阻塞加号、失败不影响账号可用：已有指纹就不动；只挑没被账号或全局值占用的；
+        池空或写库失败就保持为空，回退全局值。``config.auto_qimei36 = false`` 可关掉。
         """
         if not self.config.get("auto_qimei36", True):
             return
-
-        def work():
-            try:
-                t0 = time.time()
-                q36 = _gen_qimei36()
-                if not q36:
-                    sys.stderr.write("[pool] 账号 #%d 分配设备指纹失败（回退全局值）\n" % account_id)
+        try:
+            row = self.store.q1("SELECT qimei36 FROM accounts WHERE id=?", (account_id,))
+            if row and (row["qimei36"] or "").strip():
+                return
+            with self._lock:                   # 两个号同时加号时别挑到同一枚
+                pick = self._pick_from_pool()
+                if pick is None:
+                    sys.stderr.write("[pool] 账号 #%d 没分到设备指纹。%s\n"
+                                     % (account_id, _POOL_EMPTY_NOTE))
                     return
+                q36, src = pick
                 self.store.x("UPDATE accounts SET qimei36=? WHERE id=?", (q36, account_id))
-                sys.stderr.write("[pool] 账号 #%d 分配设备指纹 %s（%.1fs）\n"
-                                 % (account_id, q36, time.time() - t0))
-            except Exception as e:      # 生成失败绝不能影响加号
-                sys.stderr.write("[pool] 账号 #%d 分配设备指纹失败：%r（回退全局值）\n"
-                                 % (account_id, e))
+        except Exception as e:
+            # 分指纹是锦上添花，读池/写库出错绝不能把加号带崩（账号此时已经入库了）
+            sys.stderr.write("[pool] 账号 #%s 分配设备指纹失败：%r（保持为空）\n"
+                             % (account_id, e))
+            return
+        sys.stderr.write("[pool] 账号 #%d 从 %s 分到设备指纹 %s（真值；"
+                         "要复检可用性跑 tools/qimei36_check.py）\n"
+                         % (account_id, src, q36))
 
-        old = self._q36_threads.get(account_id)
-        if old is not None and old.is_alive():
-            return                              # 上一次分配还没结束，别叠加申请
-        t = threading.Thread(target=work, name="q36-#%d" % account_id)
-        t.daemon = True
-        self._q36_threads[account_id] = t
-        t.start()
+    def _pick_from_pool(self):
+        """从真值池挑一枚没人占用的 qimei36，返回 (值, 池文件名)；池空返回 None。"""
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        data_dir = self.config.get("data_dir") or "data"
+        if not os.path.isabs(data_dir):
+            data_dir = os.path.join(root, data_dir)
+        used = set()
+        try:
+            for r in self.store.q("SELECT qimei36 FROM accounts"):
+                q = (r["qimei36"] or "").strip().lower()
+                if q:
+                    used.add(q)
+        except Exception:
+            pass
+        g = (self.config.get("marvis_qimei36") or "").strip().lower()
+        if g:
+            used.add(g)
+        for name in ("qimei36_pool_pc.json", "qimei36_pool.json"):
+            try:
+                with open(os.path.join(data_dir, name), encoding="utf-8") as f:
+                    d = json.load(f) or {}
+            except Exception:
+                continue
+            for it in d.get("items") or []:
+                q = str((it or {}).get("qimei36") or "").strip().lower()
+                if len(q) == 36 and q not in used:
+                    return q, name
+        return None
 
     def rotate_qimei36(self, account_id, budget=12.0):
-        """同步换一枚设备指纹，返回新值；失败返回空串（调用方决定是否继续用旧值）。
-
-        两个用途：控制台的「换设备码」按钮，以及上游 403/4100404 风控时的
-        自愈重试——同一枚指纹被风控之后再敲门没有意义，换一台"设备"才有。
-        """
-        t0 = time.time()
-        q36 = _gen_qimei36(budget)
-        if not q36:
-            sys.stderr.write("[pool] 账号 #%d 换设备码失败（保留原值）\n" % account_id)
-            return ""
-        self.store.x("UPDATE accounts SET qimei36=? WHERE id=?", (q36, account_id))
-        sys.stderr.write("[pool] 账号 #%d 换设备码 %s（%.1fs）\n"
-                         % (account_id, q36, time.time() - t0))
-        return q36
+        """已停用：换码依赖已移除的生成器，恒返回空串。budget 只为兼容旧签名保留。"""
+        del budget
+        sys.stderr.write("[pool] 账号 #%d 换设备码失败：生成器已移除，请手动填真值\n"
+                         % (account_id,))
+        return ""
 
     def wait_qimei36(self, account_id, timeout=8.0):
-        """等后台分配完成（加号后紧接着探活要用对指纹）。超时返回当前值（可能为空）。"""
-        t = self._q36_threads.get(account_id)
-        if t is not None:
-            t.join(max(0.0, timeout))
+        """读账号当前指纹（名字与 timeout 是为兼容旧调用方：这里以前会等分配线程）。"""
         row = self.store.q1("SELECT qimei36 FROM accounts WHERE id=?", (account_id,))
         return (row["qimei36"] or "").strip() if row else ""
 

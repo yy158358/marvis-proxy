@@ -585,29 +585,8 @@ def chat(ctx, body, client_key):
         sys.stderr.write("[guard] 命中策略记忆 fp=%s level=%d\n" % (grd_fp, grd_level))
         sys.stderr.flush()
     payload = chat_cap.body(slot, messages, want_stream, level=grd_level, ctx=ctx, **kw)
-    # 风控自愈：4100404 二次命中时先换一枚设备指纹再重试，换过仍失败才整池暂停
-    q36_rotated = False
+    # 风控自愈：4100404 先切到池里下一个正常号，切不动才整池暂停（换码那一步已移除）。
     acc_switched = False
-
-    def _rotate_qimei(stream_flag):
-        """换设备码并刷新手里的账号行。返回 True 表示换好了、可以重试。"""
-        nonlocal acc, q36_rotated
-        if q36_rotated or not config.get("risk_rotate_qimei", True):
-            return False
-        q36_rotated = True
-        newq = pool.rotate_qimei36(acc["id"])
-        if not newq:
-            return False
-        fresh = pool.get(acc["id"])
-        if fresh is not None:
-            acc = fresh
-        wait = float(config.get("risk_rotate_wait_sec", 3) or 0)
-        sys.stderr.write("[risk] 4100404 → 账号 #%d 换设备码 %s，等 %.0fs 再试%s\n"
-                         % (acc["id"], newq, wait, "（流式）" if stream_flag else ""))
-        sys.stderr.flush()
-        if wait > 0:
-            time.sleep(wait)
-        return True
     def _switch_account(stream_flag):
         """换到池里另一个正常号。返回 True 表示换好了、可以重试。单请求只换一次。"""
         nonlocal acc, acc_switched
@@ -664,12 +643,10 @@ def chat(ctx, body, client_key):
                         payload = chat_cap.body(slot, messages, want_stream,
                                                 level=grd_level, ctx=ctx, **kw)
                         continue
-                    if st == 403 and _code_of(raw_err) == "4100404" and _rotate_qimei(True):
-                        continue
                     if st == 403 and _code_of(raw_err) == "4100404" and _switch_account(True):
                         continue
                     if st == 403 and _code_of(raw_err) == "4100404":
-                        # 换过设备码（或换码被关掉/没换成）仍是风控码 → 不是单账号问题，整池暂停
+                        # 切过号仍是风控码 → 不是单账号问题，整池暂停
                         _until = risk_cap.pause(config.get("risk_pause_sec") or 900,
                                                 "403/4100404")
                         sys.stderr.write("[risk] 4100404 二次命中 → 池内暂停到 %s（流式）\n"
@@ -748,12 +725,10 @@ def chat(ctx, body, client_key):
             sys.stderr.flush()
             payload = chat_cap.body(slot, messages, want_stream, level=grd_level, ctx=ctx, **kw)
             continue
-        if status == 403 and _code_of(raw) == "4100404" and _rotate_qimei(False):
-            continue
         if status == 403 and _code_of(raw) == "4100404" and _switch_account(False):
             continue
         if status == 403 and _code_of(raw) == "4100404":
-            # 换过设备码、也试过切号，仍是风控码 → 大概率是出口 IP/环境级，整池暂停
+            # 试过切号仍是风控码 → 大概率是出口 IP/环境级，整池暂停
             _until = risk_cap.pause(config.get("risk_pause_sec") or 900, "403/4100404")
             sys.stderr.write("[risk] 4100404 二次命中 → 池内暂停到 %s\n" % iso(_until))
             sys.stderr.flush()

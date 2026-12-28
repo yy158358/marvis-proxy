@@ -114,7 +114,7 @@ function detailBody(a) {
     ['凭证', `token ${fmtInt(a.token_len)} 字符 · ${a.has_refresh ? '有 refresh' : '无 refresh'}`, 'wide'],
   ];
   return h(`<div class="acc-detail">
-      <div class="acc-kv-list">${items.map(([k, v, cls]) => `<div class="acc-kv${cls ? ' ' + cls : ''}"><span class="k">${esc(k)}</span><span class="v">${esc(v)}${cls && cls.includes('q36') ? `<button class="acc-q36-refresh" data-act="rotate-qimei" data-id="${a.id}" title="换一枚设备码（生成新的设备指纹后重新探活）" aria-label="换设备码"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.9-4.2"/><path d="M13.5 2.2v3.1h-3.1"/></svg></button>` : ''}</span></div>`).join('')}</div>
+      <div class="acc-kv-list">${items.map(([k, v, cls]) => `<div class="acc-kv${cls ? ' ' + cls : ''}"><span class="k">${esc(k)}</span><span class="v">${esc(v)}${cls && cls.includes('q36') ? `<button class="acc-q36-edit" data-act="qimei" data-id="${a.id}" title="填写真实设备指纹（36 位十六进制）" aria-label="填写设备指纹"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2-8 8H3.5v-2l8-8z"/></svg></button>` : ''}</span></div>`).join('')}</div>
       <div class="acc-detail-note">
         <span class="acc-detail-note-label">备注</span>
         <span class="acc-detail-note-text">${esc(a.note || '—')}</span>
@@ -145,26 +145,14 @@ function showProbeRow(id) {
   if (v) v.textContent = text;
 }
 
-/* 详情弹窗里「设备指纹」后面的刷新图标：换一枚新设备码 */
-document.addEventListener('click', async (e) => {
-  const btn = e.target.closest('.acc-q36-refresh');
+/* 详情弹窗里「设备指纹」后面的编辑图标：填真实设备指纹（不再提供自动换码） */
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('.acc-q36-edit');
   if (!btn || btn.disabled) return;
-  const id = btn.dataset.id;
-  btn.disabled = true;
-  btn.classList.add('is-busy');
-  try {
-    const r = await api.post(`/admin/accounts/${id}/rotate_qimei`, {});
-    const q = String(r.qimei36 || '');
-    toast(`#${id} 设备码已更换 · ${q.slice(0, 6)}…${q.slice(-4)}`, 'good');
-    await reloadRef();
-  } catch (err) {
-    toastError(err);
-    btn.disabled = false;
-  } finally {
-    btn.classList.remove('is-busy');
-  }
+  const a = rowsCacheRef().find((x) => String(x.id) === String(btn.dataset.id));
+  if (!a) return;
+  editQimei(a);
 });
-
 
 let probeCache = {};   // id -> {status, ms, actual_model, at, ok, msg}
 let rowsCacheRef = () => [];
@@ -296,6 +284,47 @@ function editNote(a) {
           try {
             await api.post(`/admin/accounts/${a.id}/note`, { note: input.value.trim() });
             toast(`#${a.id} 备注已保存`, 'good');
+            closeModal();
+            await reloadRef();
+          } catch (e) { toastError(e); btn.disabled = false; }
+        },
+      },
+      { label: '取消', onClick: () => closeModal() },
+    ],
+  });
+  setTimeout(() => { input.focus(); input.select(); }, 60);
+}
+
+function editQimei(a) {
+  detailOpen = null;
+  const cur = String(a.qimei36 || '');
+  const body = h(`<div class="stack" style="gap:10px">
+      <div class="field">
+        <label class="field-label" for="acc-q36-in">真实设备指纹 qimei36</label>
+        <input class="input mono" id="acc-q36-in" type="text" maxlength="36"
+               placeholder="36 位十六进制，例如 4bc54ba8e50575aa0cc487a4100017218513"
+               value="${esc(cur)}" spellcheck="false" autocomplete="off">
+        <p class="field-hint">留空 = 沿用全局 <code>marvis_qimei36</code>。
+          只填真机 / 官方客户端采集到的值：脚本生成的值会被上游风控，仅前 1~2 次可用。</p>
+      </div>
+    </div>`);
+  const input = body.querySelector('#acc-q36-in');
+  openModal({
+    title: `#${a.id} 设备指纹`,
+    body,
+    actions: [
+      {
+        label: '保存', kind: 'btn-primary',
+        onClick: async (btn) => {
+          const q = input.value.trim().toLowerCase();
+          if (q && !/^[0-9a-f]{36}$/.test(q)) {
+            toast('必须是 36 位十六进制（或留空表示用全局值）', 'bad');
+            return;
+          }
+          btn.disabled = true;
+          try {
+            await api.post(`/admin/accounts/${a.id}/qimei`, { qimei36: q });
+            toast(q ? `#${a.id} 已填指纹 ${q.slice(0, 6)}…${q.slice(-4)}` : `#${a.id} 已改回全局指纹`, 'good');
             closeModal();
             await reloadRef();
           } catch (e) { toastError(e); btn.disabled = false; }

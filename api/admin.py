@@ -586,13 +586,19 @@ def account_action(ctx, account_id, action, body=None):
         q36 = str((body or {}).get("qimei36") or "").strip()
         if q36 and (len(q36) != 36 or any(c not in "0123456789abcdefABCDEF" for c in q36)):
             raise AdminError(400, "qimei36 必须是 36 位十六进制（留空表示用全局值）")
+        if not q36 and not (config.get("marvis_qimei36") or "").strip():
+            # cap/device.py 里「账号空 → 回退全局；全局也空 → 字段不发」，后者会让上游直接
+            # 拒绝并回一个含糊的 403/4100404（看起来像风控、其实是配置空），所以在这里拦掉。
+            raise AdminError(400, "账号指纹留空、全局 marvis_qimei36 也是空："
+                                  "这样请求头不会带 qimei36，上游必然拒绝。请先填一枚真实设备的指纹。")
         ctx["store"].x("UPDATE accounts SET qimei36=? WHERE id=?", (q36.lower(), account_id))
         return {"ok": True, "qimei36": q36.lower()}
     if action == "rotate_qimei":
-        # 换一枚新设备码（控制台按钮 / 风控自愈的手动版本）。生成器缺失或上游拒绝时 503。
+        # 已下线：恒 503，动作名保留只为给旧客户端/脚本一个明确指引。
         newq = pool.rotate_qimei36(account_id)
         if not newq:
-            raise AdminError(503, "生成设备码失败（缺 tools/qimei36_gen.py 或上游拒绝），稍后再试")
+            raise AdminError(503, "设备指纹生成器已移除（脚本生成的值会被上游风控，"
+                                  "仅前 1~2 次可用）：请用「填指纹」直接填入真实设备的 qimei36")
         return {"ok": True, "qimei36": newq}
     if action == "note":
         note = str((body or {}).get("note") or "").strip()[:200]

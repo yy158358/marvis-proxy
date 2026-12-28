@@ -4,7 +4,7 @@
 
 **Marvis-proxy** — 把马维斯账号里的对话与文生图，封装成本机可用的 OpenAI / Anthropic 兼容接口，可一键接入 Magpie
 
-[![Release](https://img.shields.io/github/v/release/yy158358/marvis-proxy?sort=semver&style=flat-square&color=1f6feb)](https://github.com/yy158358/marvis-proxy/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-1f6feb?style=flat-square)](LICENSE) [![Python](https://img.shields.io/badge/python-3.8%2B-1f6feb?style=flat-square)](https://www.python.org/) [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20Docker-6e7781?style=flat-square)](https://github.com/yy158358/marvis-proxy#安装)
+[![Release](https://img.shields.io/github/v/release/yy158358/Marvis-proxy-public?sort=semver&style=flat-square&color=1f6feb)](https://github.com/yy158358/Marvis-proxy-public/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-1f6feb?style=flat-square)](LICENSE) [![Python](https://img.shields.io/badge/python-3.8%2B-1f6feb?style=flat-square)](https://www.python.org/) [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20Docker-6e7781?style=flat-square)](https://github.com/yy158358/Marvis-proxy-public#安装)
 
 </div>
 
@@ -19,7 +19,7 @@
 ## 下载统计
 
 <!-- stats-chart:start -->
-![每日累计下载](https://quickchart.io/chart?c=%7B%22type%22%3A%22line%22%2C%22data%22%3A%7B%22labels%22%3A%5B%2212-12%22%2C%2212-13%22%2C%2212-14%22%2C%2212-15%22%2C%2212-16%22%2C%2212-17%22%2C%2212-18%22%2C%2212-19%22%2C%2212-20%22%2C%2212-21%22%2C%2212-22%22%2C%2212-23%22%2C%2212-24%22%2C%2212-25%22%2C%2212-26%22%2C%2212-27%22%2C%2212-28%22%5D%2C%22datasets%22%3A%5B%7B%22label%22%3A%22%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD%22%2C%22data%22%3A%5B626%2C661%2C728%2C746%2C824%2C870%2C973%2C1014%2C1055%2C1069%2C1103%2C1158%2C1203%2C1234%2C1282%2C1318%2C1330%5D%2C%22borderColor%22%3A%22%231f6feb%22%2C%22backgroundColor%22%3A%22rgba%2831%2C111%2C235%2C0.12%29%22%2C%22fill%22%3Atrue%2C%22tension%22%3A0.3%2C%22borderWidth%22%3A2%2C%22pointRadius%22%3A2%7D%5D%7D%2C%22options%22%3A%7B%22legend%22%3A%7B%22display%22%3Afalse%7D%2C%22plugins%22%3A%7B%22datalabels%22%3A%7B%22display%22%3Afalse%7D%7D%2C%22scales%22%3A%7B%22yAxes%22%3A%5B%7B%22ticks%22%3A%7B%22beginAtZero%22%3Afalse%7D%7D%5D%7D%7D%7D&w=760&h=280&bkg=white&f=png)
+![每日累计下载](https://quickchart.io/chart?c=%7B%22type%22%3A%22line%22%2C%22data%22%3A%7B%22labels%22%3A%5B%2212-12%22%2C%2212-13%22%2C%2212-14%22%2C%2212-15%22%2C%2212-16%22%2C%2212-17%22%5D%2C%22datasets%22%3A%5B%7B%22label%22%3A%22%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD%22%2C%22data%22%3A%5B626%2C661%2C728%2C746%2C824%2C870%5D%2C%22borderColor%22%3A%22%231f6feb%22%2C%22backgroundColor%22%3A%22rgba%2831%2C111%2C235%2C0.12%29%22%2C%22fill%22%3Atrue%2C%22tension%22%3A0.3%2C%22borderWidth%22%3A2%2C%22pointRadius%22%3A2%7D%5D%7D%2C%22options%22%3A%7B%22legend%22%3A%7B%22display%22%3Afalse%7D%2C%22plugins%22%3A%7B%22datalabels%22%3A%7B%22display%22%3Afalse%7D%7D%2C%22scales%22%3A%7B%22yAxes%22%3A%5B%7B%22ticks%22%3A%7B%22beginAtZero%22%3Afalse%7D%7D%5D%7D%7D%7D&w=760&h=280&bkg=white&f=png)
 <!-- stats-chart:end -->
 
 ## 界面
@@ -35,7 +35,7 @@
 
 ## 快速开始
 
-1. **下载**：去 [Releases](https://github.com/yy158358/marvis-proxy/releases) 下对应平台的包——Windows 用 `zip`，Linux / Termux / Docker 用 `tar.gz`，解压。
+1. **下载**：去 [Releases](https://github.com/yy158358/Marvis-proxy-public/releases) 下对应平台的包——Windows 用 `zip`，Linux / Termux / Docker 用 `tar.gz`，解压。
 2. **体检**：`python3 deploy/check.py`，显示「全部就绪」就能出票。
 3. **启动**：`sh run.sh start`（Windows 用 `run.bat`，Linux 可 `sudo sh install.sh --systemd` 装服务）。
 4. **接线**：打开 <http://127.0.0.1:8088/> → 账号池「＋加号」扫码登录 → 密钥「新建」拿 key → 填进任意兼容客户端。
@@ -218,7 +218,7 @@ MARVIS_QIMEI36=<36位十六进制> docker compose -f deploy/docker/docker-compos
 | `data_dir` | `data` | 数据库、日志、生成文件的位置 |
 | `admin_token` | `""` | 管理令牌；留空时本机免鉴权 |
 | `marvis_qimei36` | `""` | 全局设备指纹；某个账号的 `accounts.qimei36` 为空时回退到这里 |
-| `auto_qimei36` | `true` | 加号时自动给该账号分配一枚独立指纹（本机有离线生成器才生效，没有就跳过） |
+| `auto_qimei36` | `true` | **已失效**（2026-12-28 移除生成器）：加号时不再自动分配指纹，留空即回退全局值 |
 | `uskey_backend` | `auto` | `auto` / `local` / `qemu` / `ctypes` / `phone` |
 | `shim_dir` | `""` | 垫片目录，空 = 按候选顺序自动探测 |
 | `active_account_id` | `null` | 在岗账号；`null` = 用编号最小的启用号 |
@@ -234,16 +234,29 @@ MARVIS_QIMEI36=<36位十六进制> docker compose -f deploy/docker/docker-compos
 
 ### 设备指纹（qimei36）
 
-`tools/qimei36_gen.py` 可以直接向注册接口申请一枚新的 `qimei36`，不需要官方客户端：
+**必须用真实设备的真值。** 2026-12-28 移除了离线生成器（原 `tools/qimei36_gen.py`）：
+它能向注册接口申请到格式完全合法的 36 位值（`code=0`、带 56 位 ticket），但脚本造出来的
+「设备」上游只放行前 1~2 次请求，之后恒 `403 / 4100404`；实测 217 条生成值无一长期可用，
+而真机 / 官方客户端采到的真值（`1000` 段和 `3000` 段都有）全部稳定 200。
+上游判的是「这台设备有没有被真实使用过」，改参数修不出来。
+
+真值从哪来：
+
+| 来源 | 工具 |
+|---|---|
+| PC 上的官方客户端 | `python3 tools/qimei36_fetch.py` |
+| VMOS 实例（adb 读 mmkv） | `python3 tools/qimei36_vmos.py` |
+| VMOS / 真机（frida 调 SDK） | `python3 tools/qimei36_frida.py --addr 127.0.0.1:27042` |
+
+拿到后填给账号：控制台账号详情页「填指纹」，或 `POST /admin/accounts/<id>/qimei`。
+一台设备一枚，同一时间只能一台在用（见上文风控须知第 1 条）。
+
+填之前可以先验一下它此刻能不能用：
 
 ```sh
-python3 tools/qimei36_gen.py                     # 随机一台虚拟设备
-python3 tools/qimei36_gen.py --mac 020000abcdef  # 指定网卡地址
-python3 tools/qimei36_gen.py --assign            # 给还没有指纹的账号各分配一枚
+python3 tools/qimei36_check.py <qimei36>                       # 可用 / 新设备窗口 / 不可用
+python3 tools/qimei36_check.py --pool data/qimei36_pool_pc.json
 ```
-
-同一个 MAC 始终对应同一枚。结果会追加到 `tools/q36_log.tsv`（`--no-log` 关闭）。
-有官方客户端时优先从客户端里取真值（见 `tools/qimei36_fetch.py`），这条是拿不到客户端时的备选。
 
 ## 接入 Magpie
 
@@ -253,12 +266,12 @@ python3 tools/qimei36_gen.py --assign            # 给还没有指纹的账号�
 
 Magpie 官方的导入链接，打开后先展示要添加的内容，按「添加」才保存：
 
-[→ 把 Marvis Proxy 添加到 Magpie](https://usemagpie.ai/import#name=Marvis%20Proxy&id=marvis-proxy&chat=http%3A%2F%2F127.0.0.1%3A8088%2Fv1&anthropic=http%3A%2F%2F127.0.0.1%3A8088&website=https%3A%2F%2Fgithub.com%2Fyy158358%2Fmarvis-proxy&icon=https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2Fyy158358%2Fmarvis-proxy%40main%2Fdocs%2Ficon.svg)
+[→ 把 Marvis Proxy 添加到 Magpie](https://usemagpie.ai/import#name=Marvis%20Proxy&id=marvis-proxy&chat=http%3A%2F%2F127.0.0.1%3A8088%2Fv1&anthropic=http%3A%2F%2F127.0.0.1%3A8088&website=https%3A%2F%2Fgithub.com%2Fyy158358%2FMarvis-proxy-public&icon=https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2Fyy158358%2FMarvis-proxy-public%40main%2Fdocs%2Ficon.svg)
 
 命令行也可以：
 
 ```sh
-magpie import "magpie://import?name=Marvis%20Proxy&id=marvis-proxy&chat=http%3A%2F%2F127.0.0.1%3A8088%2Fv1&anthropic=http%3A%2F%2F127.0.0.1%3A8088&website=https%3A%2F%2Fgithub.com%2Fyy158358%2Fmarvis-proxy&icon=https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2Fyy158358%2Fmarvis-proxy%40main%2Fdocs%2Ficon.svg"
+magpie import "magpie://import?name=Marvis%20Proxy&id=marvis-proxy&chat=http%3A%2F%2F127.0.0.1%3A8088%2Fv1&anthropic=http%3A%2F%2F127.0.0.1%3A8088&website=https%3A%2F%2Fgithub.com%2Fyy158358%2FMarvis-proxy-public&icon=https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2Fyy158358%2FMarvis-proxy-public%40main%2Fdocs%2Ficon.svg"
 ```
 
 导入后 Magpie 会问你要 API Key，填控制台「密钥」页里新建的那把就行。

@@ -1358,18 +1358,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .acc-kv .v { color: var(--ink); font-size: 12px; line-height: 1.5; word-break: break-word; }
 .acc-kv.mono .v { font-family: var(--mono); font-size: 11.5px; letter-spacing: .02em; }
 /* 设备指纹后面的刷新小图标：点一下换一枚新设备码 */
-.acc-q36-refresh {
+.acc-q36-edit {
   display: inline-flex; align-items: center; justify-content: center;
   width: 18px; height: 18px; margin-left: 6px; padding: 0;
   border: none; border-radius: 4px; background: transparent;
   color: var(--ink-3); cursor: pointer; vertical-align: -3px;
   transition: color .15s, background .15s;
 }
-.acc-q36-refresh:hover { color: var(--ink); background: var(--bg-2, rgba(127,127,127,.12)); }
-.acc-q36-refresh:focus-visible { outline: 2px solid var(--accent, #3b82f6); outline-offset: 1px; }
-.acc-q36-refresh svg { display: block; }
-.acc-q36-refresh.is-busy svg { animation: acc-q36-spin .8s linear infinite; }
-@keyframes acc-q36-spin { to { transform: rotate(360deg); } }
+.acc-q36-edit:hover { color: var(--ink); background: var(--bg-2, rgba(127,127,127,.12)); }
+.acc-q36-edit:focus-visible { outline: 2px solid var(--accent, #3b82f6); outline-offset: 1px; }
+.acc-q36-edit svg { display: block; }
 
 .acc-detail-note {
   display: flex; gap: 10px; padding-top: 11px;
@@ -1388,7 +1386,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .acc-kv .k { font-size: 10px; }
   .acc-kv .v { font-size: 12px; }
   .acc-kv.mono .v { font-size: 11px; line-height: 1.5; }
-  .acc-q36-refresh { width: 22px; height: 22px; margin-left: 8px; vertical-align: -6px; }
+  .acc-q36-edit { width: 22px; height: 22px; margin-left: 8px; vertical-align: -6px; }
   .acc-detail-note { padding-top: 10px; }
 }
 
