@@ -234,19 +234,8 @@ case "$1" in
     done
     echo "自举源  : $DIR/tools/bionic_shim"
     ;;
-  autostart)
-    # 把自启钩子写成「当前安装位置」，项目目录换了只要重跑这一条
-    HOOK=/etc/profile.d/99-marvis-proxy.sh
-    if [ ! -d /etc/profile.d ]; then echo "本机没有 /etc/profile.d，无法装自启钩子"; exit 1; fi
-    # 钩子内容单一真相源：tools/autostart-hook.sh（@@MP@@ 是安装位置占位符）
-    SRC_T="$DIR/tools/autostart-hook.sh"
-    if [ ! -f "$SRC_T" ]; then echo "缺 $SRC_T，无法生成自启钩子"; exit 1; fi
-    sed "s#@@MP@@#$DIR#" "$SRC_T" > "$HOOK"
-    chmod 644 "$HOOK" 2>/dev/null
-    echo "自启钩子已写入 $HOOK → $DIR"
-    ;;
   *)
-    echo "用法: $0 start|stop|restart|status|log [行数]|fg|autostart|shim"
+    echo "用法: $0 start|stop|restart|status|log [行数]|fg|shim"
     exit 2
     ;;
 esac

@@ -61,20 +61,42 @@ export default {
     const sp = (today && today.speed) || { n: 0, tps: 0 };
     const complete = true;   // 服务端按零点切好，不存在「跨天」的推定
 
-    /* ---- 当前账号 ---- */
+    /* ---- 当前账号 ----
+       以「在岗号」为准：accounts.current ≡ routing.active_id ≡ /health 的 active_account。
+       不能取 routing.last_hop.account_id —— 那是「最近一次请求落在哪个号」，切号之后只要还没
+       发新请求，总览就会继续显示旧号，和「账号池」页的「使用中」对不上（2026-12-29 修）。
+       last_hop 只用来在副标题里说明最近一次请求落到了哪个号。 */
     const hop = routing && routing.last_hop ? routing.last_hop : null;
     const routeAccs = (routing && routing.accounts) || [];
-    const hopAcc = hop ? routeAccs.find((a) => a.id === hop.account_id) || null : null;
+    const hopId = hop ? Number(hop.account_id) || null : null;
+    const hopAcc = hopId ? routeAccs.find((a) => a.id === hopId) || null : null;
     const busiest = accList.slice().sort((a, b) => (Number(b.last_used) || 0) - (Number(a.last_used) || 0))[0] || null;
-    const curId = hop ? hop.account_id : (busiest ? busiest.id : null);
+    const curAcc = accList.find((a) => a.current) || null;
+    const curId = curAcc ? Number(curAcc.id)
+      : Number((routing && routing.active_id) || 0) || hopId || (busiest ? busiest.id : null);
+    const curRoute = curId != null ? routeAccs.find((a) => a.id === Number(curId)) || null : null;
 
-    const curLabel = hopAcc ? hopAcc.label : hop ? hop.label : (busiest ? busiest.openid : '—');
-    const curState = hopAcc ? (hopAcc.status === 'active' ? (hopAcc.usable === false ? '打满' : '在岗')
-      : hopAcc.status === 'expired' ? '已失效' : '停用')
-      : busiest ? (busiest.status === 'active' ? '在岗' : busiest.status) : '';
-    const curNote = hop
-      ? `${clock(hop.at)} 最近一次 · 在途 ${hopAcc ? hopAcc.inflight : 0}`
-      : busiest ? `${clock(busiest.last_used)} 最近使用` : '今天还没有请求';
+    const curLabel = curAcc ? (curAcc.openid || '')
+      : curRoute ? curRoute.label : hop ? hop.label : (busiest ? busiest.openid : '—');
+    const curState = curAcc
+      ? (curAcc.status === 'active' ? (curRoute && curRoute.usable === false ? '打满' : '在岗')
+        : curAcc.status === 'expired' ? '已失效' : '停用')
+      : curRoute ? (curRoute.status === 'active' ? (curRoute.usable === false ? '打满' : '在岗')
+        : curRoute.status === 'expired' ? '已失效' : '停用')
+        : busiest ? (busiest.status === 'active' ? '在岗' : busiest.status) : '';
+    const curUsedAt = curAcc ? Number(curAcc.last_used) || 0
+      : curRoute ? Number(curRoute.last_used) || 0 : 0;
+    const curNo = curId != null ? seqNo(accSeq, curId, '#' + curId) : '';
+    const hopNo = hopId != null ? seqNo(accSeq, hopId, '#' + hopId) : '';
+    const noteParts = [];
+    if (curUsedAt) noteParts.push(`${clock(curUsedAt)} 最近使用`);
+    if (hop) {
+      const inflight = hopAcc ? Number(hopAcc.inflight) || 0 : 0;
+      noteParts.push(hopId != null && hopId !== Number(curId)
+        ? `${clock(hop.at)} 最近请求落在 ${hopNo} · 在途 ${inflight}`
+        : `${clock(hop.at)} 最近请求 · 在途 ${inflight}`);
+    }
+    const curNote = noteParts.length ? noteParts.join(' · ') : '今天还没有请求';
 
     const root = h(`<div class="stack"></div>`);
 
@@ -105,7 +127,7 @@ export default {
       <div class="hero">
         <div class="hero-cell">
           <span class="hero-label">当前账号</span>
-          <span class="hero-name">${esc(curLabel)}<em class="${curState === '在岗' ? '' : 'is-off'}">${esc(curState)}</em></span>
+          <span class="hero-name">${curNo ? `<b class="hero-no">${esc(curNo)}</b> ` : ''}${esc(curLabel)}<em class="${curState === '在岗' ? '' : 'is-off'}">${esc(curState)}</em></span>
           <span class="hero-meta">${esc(curNote)}</span>
         </div>
         <div class="hero-cell">

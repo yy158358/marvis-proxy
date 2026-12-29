@@ -62,3 +62,21 @@ temp/
 # ---------------- 离线 QIMEI36 生成器 ----------------
 # 生成器本身随仓库发布；它的台账含真实设备画像，不提交
 tools/q36_log.tsv
+
+# ---------------- official 通道运行时 ----------------
+# 官方 Marvis 客户端分发的原生二进制不随仓库提交：首次使用时由
+# cap/uskey_official.py 从本机官方客户端自动复制到本地工作目录 win32-native/
+tools/official_runtime/win32-native/
+# 运行时按账号生成的 common_params 临时文件（含 openid / guid / qimei）与半截临时文件
+tools/official_runtime/_common_*.json
+tools/official_runtime/*.tmp
+
+# ---------------- 本地研究资料（不随仓库推送） ----------------
+dev/
+riskcontrol/
+maintenance/
+
+# bionic_shim 的实验/调试产物（逆向时用的 JNIEnv 桩与变体程序，不是运行必需）
+tools/bionic_shim/fns_gen.h
+tools/bionic_shim/mint_r
+tools/bionic_shim/mint_r.c

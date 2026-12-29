@@ -8,6 +8,7 @@ import {
   areaChart, enableTips, sparkline, bars, mixChart, countUp, segmented, toastError,
   accSeqMap, seqNo,
 } from '../core.js';
+import { estimateBuckets, fmtMoney } from '../pricing.js';
 
 const DAYS = [
   { v: 1, label: '今天' },
@@ -49,9 +50,9 @@ export default {
         <span class="readout-value"><span class="rv-main" data-cache="pct">—</span></span>
         <span class="readout-note" data-note="cache">—</span>
         <span class="cache-mini" data-cache="bar-wrap"><i data-cache="bar"></i></span></div>
-      <div class="readout"><span class="readout-label">异常</span>
-        <span class="readout-value"><span class="rv-duo"><i>失败</i><b class="rv-main">0</b></span><span class="rv-duo"><i>限流</i><b class="rv-main">0</b></span></span>
-        <span class="readout-note" data-note="err">—</span></div>
+      <div class="readout"><span class="readout-label">预估金额</span>
+        <span class="readout-value"><span class="rv-main" data-money>—</span></span>
+        <span class="readout-note" data-note="price">⚠ 按刊例价估算</span></div>
     </div>`);
 
     const chartWell = h(`<div class="well well-grid"></div>`);
@@ -126,12 +127,29 @@ export default {
       tableWrap.classList.add('is-loading');
       try {
         const q = days === 1 ? '&today=1' : '';
-        const [r, accList] = await Promise.all([
+        /* /admin/cost 的 today 默认是 1（今天零点起），多天窗口必须显式关掉它，
+           否则 7 天的桶会配上一个「只有今天」的金额。 */
+        const costQ = days === 1 ? '&today=1' : '&today=0';
+        const [r, accList, cost] = await Promise.all([
           api.get(`/admin/usage?days=${days}&by=${by}${q}`),
           api.get('/admin/accounts').catch(() => null),
+          /* 金额按同一个时间窗算：days=1 走「今天零点起」，其余走滚动 N 天 */
+          api.get(`/admin/cost?days=${days}${costQ}`).catch(() => null),
         ]);
+        const est = cost ? estimateBuckets(cost.models || []) : null;
         const accSeq = accSeqMap((accList && accList.accounts) || []);
         const items = r.items || [];
+
+        /* 表头右侧：这个区间里「最近一条记录」落在几点。
+           没有新请求时它就不动 —— 用来区分「页面没刷新」和「上游确实没新数据」。 */
+        const meta = tableHead.querySelector('#usage-meta');
+        if (meta) {
+          const lastAt = Number(r.last_at) || 0;
+          const okN = Number((r.total && r.total.requests) || 0);
+          meta.textContent = lastAt
+            ? `数据截至 ${new Date(lastAt * 1000).toLocaleTimeString('zh-CN', { hour12: false })} · 区间 ${fmtInt(okN)} 次`
+            : '这个区间没有记录';
+        }
 
         const sum = items.reduce((s, it) => {
           s.requests += it.requests || 0;
@@ -150,19 +168,21 @@ export default {
 
         const avg = sum.requests ? Math.round(sum.avgSum / sum.requests) : 0;
 
-        // 四格读数：请求 / Token / 延迟（含 p95）/ 异常（失败 + 限流）
+        // 六格读数：请求 / Token / 速度 / 消耗（点）/ 缓存命中 / 使用金额
+        // 金额由 /admin/cost 的「模型 × 高峰/空闲」汇总乘价目表算（价格只在 pricing.js 一处）；
+        // 失败与限流数量原来单独占一格，现在写进金额卡的说明行，不再单独开卡片。
         const cells = strip.querySelectorAll('.rv-main');
         countUp(cells[0], sum.requests, fmtWan);
         countUp(cells[1], sum.total, fmtTok);
         cells[2].textContent = r.out_speed ? String(Math.round(r.out_speed)) : '—';
         cells[3].textContent = fmtTok(r.spend || 0);   /* 单位「点」，见卡片 HTML */
         cells[4].textContent = `${(r.cache_pct || 0).toFixed(1)}%`;
-        countUp(cells[5], sum.errors, fmtInt);
-        countUp(cells[6], sum.throttled, fmtInt);
+        if (cells[5]) cells[5].textContent = est ? fmtMoney(est.total) : '—';
         const ro = strip.querySelectorAll('.readout');
         ro[2].classList.toggle('is-alert', (r.out_speed || 0) > 0 && (r.out_speed || 0) < 30);
         ro[3].classList.toggle('is-alert', (r.quota || 0) > 0 && (r.spend || 0) / r.quota > 0.8);
-        ro[5].classList.toggle('is-alert', sum.errors + sum.throttled > 0);
+        /* 金额卡不标红（标红会被读成「金额异常」）；有失败/限流时在说明行前面加 ⚠ */
+        ro[5].classList.remove('is-alert');
 
 
 
@@ -171,8 +191,10 @@ export default {
         const streamingPct = sum.requests ? Math.round((sum.streaming / sum.requests) * 100) : 0;
         const errPct = sum.requests ? (sum.errors / sum.requests) * 100 : 0;
         const thrPct = sum.requests ? (sum.throttled / sum.requests) * 100 : 0;
+        /* 请求卡：流式占比 + 失败/限流（原来「异常」那两格搬到这里） */
         notes[0].textContent = sum.requests
           ? `流式 ${fmtInt(sum.streaming)} 次 · ${streamingPct}%`
+            + ` · 失败 ${fmtInt(sum.errors)} · 限流 ${fmtInt(sum.throttled)}`
           : '这个区间没有记录';
         notes[1].textContent = sum.total
           ? `输入 ${fmtTok(sum.prompt)} · 输出 ${fmtTok(sum.completion)}`
@@ -190,9 +212,14 @@ export default {
         notes[3].textContent = sum.total
           ? `命中 ${fmtTok(r.cache_tokens || 0)} · 输入 ${fmtTok(sum.prompt)}`
           : '—';
-        notes[4].textContent = sum.requests
-          ? `占请求 ${fmtPct(errPct + thrPct)} · 共 ${fmtInt(sum.requests)} 次`
-          : '—';
+        /* 金额卡的小字只留一句口径说明；未收录模型这类细节放 title，省得挤占版面 */
+        const priceEl = notes[4];
+        priceEl.textContent = '⚠ 按刊例价估算';
+        const priceTip = [];
+        if (est && est.unknown) priceTip.push(`${fmtInt(est.unknown)} 条未收录模型未计入金额`);
+        if (sum.errors + sum.throttled) priceTip.push(`失败+限流占 ${fmtPct(errPct + thrPct)}`);
+        priceTip.push('空闲时段按半价，法定节假日按工作日算；不是真实账单');
+        priceEl.title = priceTip.join('；');
 
         const cacheBar = strip.querySelector('[data-cache="bar"]');
         if (cacheBar) cacheBar.style.width = `${Math.min(100, r.cache_pct || 0)}%`;

@@ -6,8 +6,6 @@ rem   run.bat bg        background (logs -> logs\serve.log)
 rem   run.bat stop      stop (data\serve.pid, else scan python cmdline)
 rem   run.bat status    health check (GET /health)
 rem   run.bat log       tail -f logs\serve.log
-rem   run.bat accept    acceptance test (key coverage / chat / image / models)
-rem   run.bat accept fast   same but skip real upstream calls
 rem requires Python 3.8+ from python.org, "Add python.exe to PATH" checked
 rem NOTE: keep this file pure ASCII. Chinese text in a .bat is decoded with
 rem the console codepage and can swallow the following ASCII char, which
@@ -53,7 +51,6 @@ if /i "%MODE%"=="bg"     goto :bg
 if /i "%MODE%"=="stop"   goto :stop
 if /i "%MODE%"=="status" goto :status
 if /i "%MODE%"=="log"    goto :log
-if /i "%MODE%"=="accept" goto :accept
 goto :fg
 
 :fg
@@ -86,21 +83,6 @@ if not exist logs\serve.log (
 powershell -NoProfile -Command "Get-Content -LiteralPath 'logs\serve.log' -Tail 40 -Wait -Encoding utf8"
 goto :done
 
-:accept
-echo === acceptance test ===
-if /i "%~2"=="fast" (
-  %PY% tools\accept.py --fast
-) else (
-  %PY% tools\accept.py
-)
-if errorlevel 1 (
-  echo.
-  echo accept: FAILED - see lines marked FAIL above
-) else (
-  echo.
-  echo accept: all good
-)
-goto :done
 
 :stop
 set "PID="

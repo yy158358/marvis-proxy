@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """账号池指纹逻辑的 smoke test：真值池分配 + 停用后的 rotate/wait 行为。
 
-    python3 dev/tests/pool_smoke.py
+    python3 tools/tests/pool_smoke.py
 
 不碰真实数据库：全部走内存 FakeStore + 临时 data_dir。
 """

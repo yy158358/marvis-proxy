@@ -16,13 +16,13 @@
 
 | 你需要的 | 从哪来 | 本项目提供什么 |
 |---|---|---|
-| 出票二进制（`beacon_wrapper.dll`） | 你自己安装的客户端 | **提取脚本** `tools/extract_marvis_dll.py`（只做文件复制） |
-| 设备指纹（`qimei36`） | 你自己的客户端 | **探测脚本** `tools/qimei36.js`（调客户端自带组件取值） |
+| 出票二进制（官方客户端 `win32-native\` 下的 `beacon_napi.node` / `qimei.dll` 等） | 你自己安装的 Windows 官方客户端 | 首次出票自动复制到本机 `tools/official_runtime/win32-native/`（不随仓库分发，见 .gitignore） |
+| 设备指纹（`qimei36`） | 你自己的真机 / 官方客户端 | 配置传入：`config.json` 的 `marvis_qimei36` 或账号级 `accounts.qimei36`；探测脚本 `tools/qimei36.js`（调客户端自带组件取值） |
 | 账号凭证 | 你自己的账号登录态 | **不提供**获取方式 |
 
 Android 端的出票组件（`tools/bionic_shim/*.so`）已编译，**随仓库分发**。
 
-`cap/uskey_pure.py`（纯 Python 出票）在公开版里是**接口骨架**，不含实现。
+`cap/uskey_pure.py`（纯 Python 出票）在公开仓库里是**接口骨架**（`PUBLIC_STUB = True`），不含实现；本机工作副本为完整实现，票内只填 `qimei36` 真值（来自 `config.json` 的 `marvis_qimei36` 或调用参数），其余设备画像字段零占位（实测上游只认 qimei36 真值，零占位也能 200）。
 
 ## 责任与合规
 

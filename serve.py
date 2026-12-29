@@ -1088,12 +1088,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(401, {"error": "admin_token 不对"})
                 return self._json(200, admin_api.routing(self.ctx))
             if path == "/admin/cost":
-                # 概览页专用：今日按模型 × 高峰/空闲拆好的 token 汇总 + 解码速度
+                # 按模型 × 高峰/空闲拆好的 token 汇总 + 解码速度。
+                # 概览页用 today=1；用量页按自己的时间窗传 days（金额必须和窗口一致）。
                 if not self._admin_ok():
                     return self._json(401, {"error": "admin_token 不对"})
                 qs = parse_qs(u.query)
+                try:
+                    _days = int((qs.get("days") or ["1"])[0] or 1)
+                except (TypeError, ValueError):
+                    _days = 1
                 return self._json(200, admin_api.day_summary(
-                    self.ctx, today=(qs.get("today") or ["1"])[0] not in ("0", "false", "")))
+                    self.ctx, today=(qs.get("today") or ["1"])[0] not in ("0", "false", ""),
+                    days=_days))
             if path == "/admin/usage":
                 if not self._admin_ok():
                     return self._json(401, {"error": "admin_token 不对"})

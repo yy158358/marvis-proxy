@@ -27,3 +27,8 @@
 *.so.* binary
 mint_uk       binary
 qemu-aarch64  binary
+
+# 自写宿主 Official.exe 随仓库分发（官方原生二进制见 .gitignore，不入库）
+*.exe  binary
+*.dll  binary
+*.node binary

@@ -29,8 +29,8 @@ ROOT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else
 SHIM = os.path.join(ROOT, "tools", "bionic_shim")
 QM = os.path.join(ROOT, "tools", "qemu")
 
-# Windows 上这两个 ELF 根本执行不了，也不需要执行：Windows 走 ctypes 通道
-# （cap/uskey_ctypes.py 读本机 Marvis 客户端的设备上下文出票），qemu 通道只在
+# Windows 上这两个 ELF 根本执行不了，也不需要执行：Windows 走 official 通道
+# （cap/uskey_official.py：Official.exe 调官方 beacon SDK 出票），qemu 通道只在
 # Linux x86_64 上被选中。所以下面凡是「真跑一次 aarch64 程序」的检查，
 # Windows 必须跳过——不跳的话每次体检都会报一条假的失败，还带 exit code 1。
 WIN = sys.platform.startswith("win")
@@ -225,7 +225,7 @@ def main():
 
     want_qemu = arch in ("x86_64", "AMD64", "amd64") and not WIN
     if WIN:
-        qemu_head = "本机是 Windows，出票走 ctypes 通道，这里只核对随包文件在不在"
+        qemu_head = "本机是 Windows，出票走 official 通道，这里只核对随包文件在不在"
     elif want_qemu:
         qemu_head = "本机是 x86_64，出票必须走这里"
     else:
@@ -254,7 +254,7 @@ def main():
             print("  [提示] config.json 里 shim_dir=%s，实际解析到 %s —— 以解析结果为准；"
                   "想固定就把它写对或设 MARVIS_SHIM_DIR" % (want_shim, d))
         ent = c.get("uskey_backend") or os.environ.get("MARVIS_USKEY_BACKEND") or "auto"
-        auto_hint = ("（自动：Windows→ctypes，aarch64→local，x86_64→qemu）" if WIN
+        auto_hint = ("（自动：Windows→official，aarch64→local，x86_64→qemu）" if WIN
                      else "（自动：aarch64→local，x86_64→qemu）")
         print("  uskey_backend：%s%s" % (ent, auto_hint if ent == "auto" else ""))
     except Exception as e:
@@ -328,7 +328,7 @@ def main():
         print()
     elif WIN:
         print("实跑自检（qemu + mint_uk）—— 跳过：Windows 上不出票走 qemu。")
-        print("  要验证出票，起服务后看 /health 里的 uskey.channels.ctypes 是否为 true。")
+        print("  要验证出票，起服务后看 /health 里的 uskey.channels.official 是否为 true。")
         print()
 
     # 批处理：Linux 上这几行代码跑不到，但发出去的 .bat 是 Windows 用户的第一步。

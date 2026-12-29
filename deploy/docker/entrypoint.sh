@@ -6,7 +6,7 @@
 #   MARVIS_DATA_DIR                  数据目录（默认 <repo>/data）
 #   MARVIS_ADMIN_TOKEN               控制台管理口令（留空 = 本机免鉴权）
 #   MARVIS_SHIM_DIR                  垫片目录（默认 <repo>/tools/bionic_shim）
-#   MARVIS_USKEY_BACKEND             出票通道：local / qemu / phone / ctypes（默认按架构选）
+#   MARVIS_USKEY_BACKEND             出票通道：local / qemu / phone（Linux/容器）；Windows 用 official；默认按架构选
 #   MARVIS_QIMEI36                   本机设备指纹；写进 config.json 的 marvis_qimei36（唯一存放位置）
 #   MARVIS_QEMU_ROOTFS               qemu 的 sysroot（amd64 默认 /，即镜像里装的 arm64 libc）
 set -e
@@ -34,7 +34,7 @@ if [ -z "$MARVIS_USKEY_BACKEND" ]; then
     aarch64|arm64) MARVIS_USKEY_BACKEND=local ;;
     x86_64|amd64)  MARVIS_USKEY_BACKEND=qemu ;;
     *) echo "[entrypoint] 警告：不认识的架构 $ARCH，不会自动选通道；" \
-            "请显式设置 MARVIS_USKEY_BACKEND（local/qemu/phone/ctypes）。" >&2 ;;
+            "请显式设置 MARVIS_USKEY_BACKEND（local/qemu/phone）。" >&2 ;;
   esac
   export MARVIS_USKEY_BACKEND
 fi
@@ -163,7 +163,7 @@ else:
 before = json.dumps(cfg, sort_keys=True)
 cfg["shim_dir"] = os.environ.get("MARVIS_SHIM_DIR", "")
 be = (os.environ.get("MARVIS_USKEY_BACKEND") or "").strip().lower()
-if be in ("local", "qemu", "phone", "ctypes", "pure", "node"):
+if be in ("official", "pure", "local", "qemu", "phone"):
     cfg["uskey_backend"] = be
 if be == "qemu":
     cfg["qemu_rootfs"] = os.environ.get("MARVIS_QEMU_ROOTFS", "")

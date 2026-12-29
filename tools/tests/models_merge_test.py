@@ -41,8 +41,10 @@ def _tpl(names):
 
 def _run(d, tpl, cur, verbose=False):
     """在目录 d 里放模板和当前表，跑一次 _ensure_models，返回合并后的表。"""
-    json.dump(tpl, open(os.path.join(d, "models.example.json"), "w"), ensure_ascii=False)
-    json.dump(cur, open(os.path.join(d, "models.json"), "w"), ensure_ascii=False)
+    with open(os.path.join(d, "models.example.json"), "w", encoding="utf-8") as _f:
+        json.dump(tpl, _f, ensure_ascii=False)
+    with open(os.path.join(d, "models.json"), "w", encoding="utf-8") as _f:
+        json.dump(cur, _f, ensure_ascii=False)
     old_root = serve.ROOT
     serve.ROOT = d
     buf = io.StringIO()
@@ -139,8 +141,10 @@ def same_fingerprint_does_nothing(d):
     cur["_template"] = serve._models_template_hash(tpl)
     cur["_known"] = serve._models_names(tpl)
     path = os.path.join(d, "models.json")
-    json.dump(tpl, open(os.path.join(d, "models.example.json"), "w"), ensure_ascii=False)
-    json.dump(cur, open(path, "w"), ensure_ascii=False)
+    with open(os.path.join(d, "models.example.json"), "w", encoding="utf-8") as _f:
+        json.dump(tpl, _f, ensure_ascii=False)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(cur, f, ensure_ascii=False)
     before = os.stat(path).st_mtime_ns
     old_root = serve.ROOT
     serve.ROOT = d

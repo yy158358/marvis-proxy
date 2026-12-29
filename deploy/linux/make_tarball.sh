@@ -27,6 +27,8 @@ tar -C "$ROOT" \
     --exclude=./dist --exclude='./*.tar.gz' --exclude='./*.zip' \
     --exclude='*/__pycache__' --exclude='*.pyc' --exclude=./.git \
     --exclude=./wire-backup --exclude=./native --exclude=./serve.pid \
+    --exclude=./tools/official_runtime/win32-native \
+    --exclude='./tools/official_runtime/_common_*.json' --exclude='./tools/official_runtime/*.tmp' \
     -cf - . | tar -C "$STAGE" -xf -
 
 # 2) 规范化权限位（Android 上 chmod 存不住，打包必须显式设）

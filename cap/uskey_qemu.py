@@ -110,7 +110,12 @@ def _shim(config):
 
 def _mode(config):
     """py / exe / auto。py = qemu 里跑 python3 出票（不用编 C）；exe = 跑 mint_uk 小程序。"""
-    v = (os.environ.get("MARVIS_QEMU_MODE") or config.get("qemu_mode") or "auto").strip().lower()
+    # config 里这一项历史上被写成过布尔 / 字符串 "false"，先 str() 再归一，
+    # 免得 (False).strip() 抛 AttributeError，或者把 "false" 当成一种模式。
+    _raw = os.environ.get("MARVIS_QEMU_MODE") or config.get("qemu_mode") or "auto"
+    v = str(_raw).strip().lower()
+    if v in ("false", "0", "none", "off"):
+        v = "auto"
     return v if v in ("py", "exe", "auto") else "auto"
 
 
@@ -164,12 +169,12 @@ def probe(config=None):
         reasons.append("没找到 qemu-aarch64-static")
     if mode == "py":
         if not py:
-            reasons.append("py 模式缺 rootfs 里的 python3（sh tools/qemu_setup.sh py）")
+            reasons.append("py 模式缺 rootfs 里的 python3（见 deploy/linux/setup_qemu.sh）")
         if not script:
             reasons.append("py 模式缺 %s（tools/bionic_shim/ 下应自带）" % PY_SCRIPT_NAME)
     elif mode == "exe":
         if not exe or not os.path.exists(exe):
-            reasons.append("exe 模式缺出票小程序 mint_uk（sh tools/qemu_setup.sh build）")
+            reasons.append("exe 模式缺出票小程序 mint_uk（用 tools/bionic_shim/build.sh 构建）")
     else:   # auto：两样都没有才算不可用
         if not script and (not exe or not os.path.exists(exe)):
             reasons.append("py 与 exe 两套出票程序都没有（装 python3 或编 mint_uk）")

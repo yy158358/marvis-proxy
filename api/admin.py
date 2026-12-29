@@ -801,7 +801,16 @@ def usage_report(ctx, days=7, by="day", today=False):
         " GROUP BY name ORDER BY tokens DESC LIMIT 8", (since,))
     top_list = [dict(r) for r in top]
 
+    # 「数据截至哪一刻」：取窗口内最近一条记录的时间。
+    # 前端表头要显示它 —— 没有新请求时这个数字不动，能一眼区分「页面没刷新」和「真的没数据」。
+    try:
+        _last = ctx["store"].q1("SELECT at FROM usage WHERE at >= ? ORDER BY at DESC LIMIT 1", (since,))
+        last_at = float(_last["at"]) if _last and _last["at"] else 0.0
+    except Exception:
+        last_at = 0.0
+
     return {"ok": True, "days": days, "by": by, "today": bool(today), "since": int(since), "items": items,
+            "last_at": last_at,
             "p95_ms": overall_p95, "p95_n": len(allvals),
             "ttft_p50": ttft_p50, "ttft_p95": ttft_p95,
             "out_speed": out_speed, "out_speed_n": sp_n, "out_speed_ms": sp_ms,
@@ -839,14 +848,20 @@ def _is_peak(ts):
     return 9 <= t.tm_hour < 12 or 14 <= t.tm_hour < 18
 
 
-def day_summary(ctx, today=True):
+def day_summary(ctx, today=True, days=1):
     """今日聚合：给概览页用。
 
     逐条行（/admin/usage?limit=1000）动辄 380 KB，手机上要等几秒才有内容；
     这里在服务端把「按模型 × 高峰/空闲」的 token 拆好，再单独算一个解码速度，
     回给页面只有几百字节。金额仍由前端价目表乘出来（价格只放一处）。
+
+    ``days`` 只在 ``today=False`` 时生效（滚动 N×24 小时窗口）——用量页要按
+    自己选的时间窗算金额，窗口不一致的话「1 天的金额配 7 天的请求数」会打脸。
     """
-    days = 1
+    try:
+        days = max(1, int(days or 1))
+    except (TypeError, ValueError):
+        days = 1
     since = _local_midnight() if today else now() - days * 86400
     rows = ctx["store"].q(
         # 生图行没有 token，混进来会把「按模型金额」算成 0 还占请求数，
@@ -1052,40 +1067,37 @@ def _bind_brief(ctx):
 def _uskey_brief():
     """出票后端一览。ticket ok=False 时上游必 403，看这里就能定位。
 
-    app_ver / ctx_getter 是客户端升级后最先失效的两样东西：
-    版本号对不上或 getter 偏移变了，ctypes 通道要么 403 要么直接把进程崩掉。
-    这里暴露出来，升级后一眼就能看出是不是又漂移了。
-
-    selected / pure / last 是后端切换状态：
-    selected 是配置值（auto/ctypes/pure/node），pure 表示纯 Python 通道可用，
-    last 是各通道最近一次成败 —— ctypes 挂了但 pure 在撑，这里看得见。
+    Windows 上当前唯一可用的通道是 official（Official.exe 常驻 worker）；
+    pure / local / phone / qemu 的探测结果在 Windows 上恒为 False（保留给其它平台）。
+    selected 是配置值（auto / official / pure / local / phone / qemu），
+    last 是各通道最近一次出票成败。
     """
     try:
         st = uskey_cap.status()
     except Exception as e:          # 出票模块自己挂了也不能让 /health 500
         return {"ok": False, "backend": "", "error": str(e)[:120]}
     out = {"ok": bool(st.get("ok")), "backend": st.get("backend") or ""}
-    for k in ("app_ver", "ctx_getter", "selected"):
+    for k in ("selected",):
         if st.get(k):
             out[k] = st[k]
     det = st.get("detail") or {}
     if det:
         out["channels"] = {k: bool(v) for k, v in det.items()}
     # 每个通道自己的失败原因都要透出：只报「全不可用」等于让用户去猜是哪个挂了。
-    # pure 和 local 是两条独立的纯 Python 路线，挂的原因完全不同。
-    for channel in ("pure", "local", "node"):
+    # pure 和 local 是两条独立的路线，挂的原因完全不同。
+    for channel in ("pure", "local"):
         reason = st.get(channel + "_err")
         if reason:
             out[channel + "_err"] = str(reason)[:160]
-    # 各通道最近一次成败：ctypes 挂了但 pure 在撑，这里看得见
+    # 各通道最近一次成败
     last = st.get("last") or {}
     if last:
         out["last"] = last
     if not out["ok"]:
         dead = [k for k, v in (det or {}).items() if not v]
         out["error"] = (
-            "无可用出票通道（%s 全不可用），将退回随机 uskey，上游必然 403。"
-            "逐条原因见 channels / *_err 字段。" % ("、".join(dead) or "DLL、纯 Python、node、local")
+            "无可用出票通道（%s 全不可用），出票会失败（503 / uskey_ticket_failed）。"
+            "逐条原因见 channels / *_err 字段。" % ("、".join(dead) or "official、pure、local、phone、qemu")
         )
     return out
 

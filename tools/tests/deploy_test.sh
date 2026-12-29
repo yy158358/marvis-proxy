@@ -1,8 +1,8 @@
 #!/bin/sh
 # 部署入口与安装脚本的回归测试（不需要 x86_64，也不需要 docker）
 #
-#   sh dev/tests/deploy_test.sh          # 跑全部
-#   sh dev/tests/deploy_test.sh -v       # 顺带打印每个用例的输出
+#   sh tools/tests/deploy_test.sh          # 跑全部
+#   sh tools/tests/deploy_test.sh -v       # 顺带打印每个用例的输出
 #
 # 它做的事：在临时目录里搭一个「假仓库」——假的 serve.py、假的 tools/bionic_shim、
 # 假的 qemu——然后真的执行 deploy/docker/entrypoint.sh 与 deploy/linux/install.sh，

@@ -174,7 +174,7 @@ def _load():
     if _STATE["lib"] is not None:
         return True
     if os.name != "posix":
-        # Windows/PC：没有 Android 版 libqimei，走 cap/uskey.py 的 beacon_napi.node 通道
+        # Windows/PC：没有 Android 版 libqimei，走 cap/uskey_official.py 的 official 通道
         _STATE["err"] = "非 POSIX 平台：本机 .so 出票不适用，应改用 beacon_napi.node"
         return False
     _refresh_paths()

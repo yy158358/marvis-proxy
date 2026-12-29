@@ -1,3 +1,31 @@
+## 0.4.5 — 2026-12-29
+
+**Windows 改用官方调用方式出票（official 通道），指纹只认真值**
+
+- 新增 `official` 出票通道：`cap/uskey_official.py` + 自写极简宿主 `tools/official_runtime/Official.exe`（6.5 KB，`FileVersion=1.60.3800.108`），按官方序列 `beacon_init → set_common_params → set_login_identity → get_uskey` 现算票。首次出票约 85 ms，稳态约 0.27 ms/票。
+- 官方原生二进制（`beacon_napi.node` / `qimei.dll` / `qimei_napi.node` / VC++ 运行库）**不随仓库分发**，首次出票时自动从本机已安装的官方客户端复制到 `tools/official_runtime/win32-native/`（已在 .gitignore）。缺 VC 运行库会出票失败，随附后可恢复。
+- 移除 `ctypes`（`beacon_wrapper.dll`）与 `node`（`beacon_napi.node` + node.exe）两条 Windows 通道：实测对生成器指纹均 403，且 node 通道在此类机器上恒不可用。
+- `auto` 顺序按平台分：Windows = `official` → `pure`；POSIX = `local` → `qemu` → `phone` → `official` → `pure`。实测 official 不可用时会自动退到 pure（三账号探活仍 200）。
+- **票内 qimei 是硬门槛**：解码 official 的 504 票证实票内两处 qimei 恒为 `config.marvis_qimei36`（与传入的 `A153`/`q36` 无关）；pure 通道票内嵌账号指纹必 403，票内真值 + 头部账号指纹才 200，请求头的一致性上游不校验。
+- 设备画像全部从仓库里移除：`tools/official_common_params.json` 只留 5 个空字段（`A153`/`q36`/`login_openid`/`guid`/`timestamp`），pure 的两个票骨架清零机型/尾 16B/15B 常量——实测这些字段全空也能 200，上游只认 qimei36 真值。删除 `official_common_params` / `pure_ticket_profile` 两个配置项。
+- 指纹来源收敛到「本机客户端 → config.json」：启动时 `cap/autoconfig` 扫客户端日志取真值并写回 `marvis_qimei36`（实测清空后重启能自动读回），源码/模板里不再有任何真实指纹或设备画像。
+- 移除离线 qimei36 生成器及其配套（`tools/qimei36_gen.py` 等）：脚本申请的值只能放在请求头，不能进票内。
+
+**控制台**
+
+- 修复「总览的当前账号」与「账号池的使用中」不一致：总览原来取 `routing.last_hop`（最近一次请求落到的号），切号后会继续显示旧号；改为以在岗号为准（`accounts.current` → `routing.active_id` → `health.active_account`），`last_hop` 降级为副标题信息。钱包额度也随之对应在岗号。
+- 账号名前面加 `#N` 序号，与账号池、使用记录里的编号对齐。
+- 用量页：`/admin/usage` 新增 `last_at`，明细表头显示「数据截至 HH:MM:SS · 区间 N 次」——没有新请求时这个时间不动，能区分「页面没刷新」和「上游确实没新数据」。
+- 用量页第六格「异常（失败 + 限流）」改成「预估金额」：`/admin/cost` 新增 `days` 参数（额度与请求数用同一个时间窗），金额由前端价目表乘算；失败/限流移到「请求」卡小字，金额卡小字只留「⚠ 按刊例价估算」，细节放悬停。
+
+**工程整理**
+
+- `run.bat` 去掉 `accept` 子命令，`run.sh` 去掉 `autostart` 子命令；`tools/` 只保留运行/CI 必需的脚本（`admin.py`、`backup_now.py`、`stats_snapshot.py`、`qimei36*.py/js`、`official_common_params.json`）与 `bionic_shim/`、`qemu/`、`official_runtime/`、`tests/`。
+- 归档无引用模块 `cap/uskey_full.py`、`core/accpick.py` 与一批一次性工具/旧备份（可回滚）。
+- 修 `qemu_mode` 取值为字符串 `"false"` 的老配置（代码侧加归一化，防布尔值 `.strip()` 崩溃）；`config.example.json` 补齐 `auth_fail_limit` / `image_queue_max` / `wire_base_url`，与运行配置 67 键对齐。
+- 修 `tools/tests/models_merge_test.py` 三处写文件未指定 `encoding` 的问题（Windows 下按 GBK 落盘导致该测试必失败），现 6 项全过。
+- `.gitignore` 增加 `dev/`、`riskcontrol/`、`maintenance/` 等本地研究目录，避免研究资料与旧指纹被推送。
+
 ## 0.4.4 — 2026-12-18
 
 **风控自愈改顺序：换码 → 等 3 秒 → 切号 → 才熔断**

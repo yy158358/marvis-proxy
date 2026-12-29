@@ -15,3 +15,7 @@ dev/
 capture/
 testdata/
 .tmp/
+
+# official 通道：官方原生二进制不随仓库/镜像分发，运行时从本机客户端自动复制
+tools/official_runtime/win32-native/
+tools/official_runtime/_common_*.json

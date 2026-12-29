@@ -3,6 +3,7 @@
   "active_account_id": null,
   "admin_token": "",
   "artifact_keep_days": 30,
+  "auth_fail_limit": 3,
   "auto_qimei36": true,
   "backup_interval_hours": 24,
   "backup_keep": 7,
@@ -15,6 +16,7 @@
   "image_max_n": 4,
   "image_poll_interval": 3,
   "image_prompt_hints": true,
+  "image_queue_max": 32,
   "image_retries": 1,
   "image_retry_delay": 3,
   "image_sizes": [
@@ -66,7 +68,7 @@
   "usage_keep_days": 90,
   "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
   "uskey_backend": "auto",
-  "uskey_ctx_getter_rva": 0,
   "uskey_mint": true,
+  "wire_base_url": "",
   "wire_model": ""
 }

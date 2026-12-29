@@ -302,7 +302,7 @@ function editQimei(a) {
       <div class="field">
         <label class="field-label" for="acc-q36-in">真实设备指纹 qimei36</label>
         <input class="input mono" id="acc-q36-in" type="text" maxlength="36"
-               placeholder="36 位十六进制，例如 4bc54ba8e50575aa0cc487a4100017218513"
+               placeholder="36 位十六进制（粘贴真实设备的指纹）"
                value="${esc(cur)}" spellcheck="false" autocomplete="off">
         <p class="field-hint">留空 = 沿用全局 <code>marvis_qimei36</code>。
           只填真机 / 官方客户端采集到的值：脚本生成的值会被上游风控，仅前 1~2 次可用。</p>
