@@ -58,7 +58,8 @@ class MarvisExtError(RuntimeError):
 
 def marvis_ext(guid, req_scene=1, task_type="user", profile=None,
                config=None, ctx=None, sub_scene=None,
-               bus_info=None, openid="", login_type="6", nonce=None, qimei=None):
+               bus_info=None, openid="", login_type="6", nonce=None, qimei=None,
+               skip_channels=()):
     """构造 Ual-Access-MarvisExt。紧凑 JSON，不能有空格（上游按原文字符串校验）。
 
     bus_info 给定时（对话链路），uskey 用 Beacon SDK 现算的真票；
@@ -89,7 +90,8 @@ def marvis_ext(guid, req_scene=1, task_type="user", profile=None,
     ticket = ""
     if bus_info and cfg.get("uskey_mint", True):
         ticket = uskey_cap.mint(bus_info, guid=guid or "", openid=openid,
-                                login_type=login_type, qimei=q36 or None)
+                                login_type=login_type, qimei=q36 or None,
+                                skip=skip_channels)
         if not ticket:
             # 不再退回随机票：随机 uskey 必然被上游 403 4100404，用户只会看到「被风控」，
             # 实际是出票通道坏了。宁可明确失败。

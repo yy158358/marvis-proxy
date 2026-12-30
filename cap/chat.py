@@ -83,7 +83,7 @@ def _acc_qimei(account):
     return (v or "").strip()
 
 
-def headers(account, config, ext=None, meta=None):
+def headers(account, config, ext=None, meta=None, skip_channels=()):
     """ext=None 走配置（默认发）；True/False 强制。缺 MarvisExt 会被上游 403 4100404 风控。
 
     meta 给定时按客户端真实头集发，并用 Beacon SDK 现算的 uskey 出票。
@@ -112,7 +112,8 @@ def headers(account, config, ext=None, meta=None):
             guid, config=config, bus_info=bus_info, openid=account["openid"],
             login_type=h["Ual-Access-Login-Type"],
             nonce=(meta or {}).get("nonce"),
-            qimei=_acc_qimei(account))
+            qimei=_acc_qimei(account),
+            skip_channels=skip_channels)
     if meta is not None:
         h["Marvis-AgentTag"] = meta.get("tag") or "main"
         h["Marvis-Conversation-ID"] = meta.get("conv") or ""
@@ -317,10 +318,11 @@ class _Resp(object):
         return False
 
 
-def open_request(account, config, payload, timeout=None, ext=None, meta=None, stream=False):
+def open_request(account, config, payload, timeout=None, ext=None, meta=None, stream=False,
+                 skip_channels=()):
     """打开一次 POST。返回的响应必须 close（异常路径也一样），连接才会归池。"""
     t = timeout or config.get("http_timeout") or 180
-    hdrs = headers(account, config, ext, meta=meta)
+    hdrs = headers(account, config, ext, meta=meta, skip_channels=skip_channels)
     data = json.dumps(payload).encode()
     aid = _acc_id(account)
     conn = _take_conn(aid)
@@ -354,11 +356,12 @@ def open_request(account, config, payload, timeout=None, ext=None, meta=None, st
     return _Resp(conn, resp, aid, stream=stream)
 
 
-def call(account, config, payload, timeout=None, ext=None, meta=None):
+def call(account, config, payload, timeout=None, ext=None, meta=None, skip_channels=()):
     """非流式：返回 (status, headers, raw_bytes, ms)。上游 4xx/5xx 也当正常返回。"""
     t0 = time.time()
     try:
-        with open_request(account, config, payload, timeout, ext, meta=meta) as r:
+        with open_request(account, config, payload, timeout, ext, meta=meta,
+                          skip_channels=skip_channels) as r:
             status, hdrs, raw = r.status, r.headers, r.read()
     except urllib.error.HTTPError as e:
         status, hdrs, raw = e.code, e.headers, e.read()
@@ -383,13 +386,14 @@ def _apply_idle_timeout(resp, seconds):
             return False
 
 
-def stream(account, config, payload, timeout=None, ext=None, meta=None):
+def stream(account, config, payload, timeout=None, ext=None, meta=None, skip_channels=()):
     """流式：返回未关闭的 response，调用方逐行读，读完必须 close。
 
     sse_idle_timeout（默认 180s）：两块数据之间超过这个时间判上游卡死，
     iter_sse 会吐一个 timeout 事件并结束，避免请求线程被永久占住。
     """
-    resp = open_request(account, config, payload, timeout, ext, meta=meta, stream=True)
+    resp = open_request(account, config, payload, timeout, ext, meta=meta,
+                        stream=True, skip_channels=skip_channels)
     _apply_idle_timeout(resp, config.get("sse_idle_timeout") or 0)
     return resp
 

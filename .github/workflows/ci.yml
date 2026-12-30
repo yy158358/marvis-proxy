@@ -102,6 +102,12 @@ jobs:
         # binpack 能打出含 grab.py 的 tar。真跑 Actions 依赖外网，不在 CI 里测。
         run: python3 tools/tests/qimei_cloud_test.py
 
+      - name: 风控换通道重试（离线）
+        # 上游 403/4100404 时会按本机可用通道依次跳过换下一条重试。
+        # 这里锁住最容易写错的三点：usable 列表范围、mint 的 skip、
+        # 以及「显式 backend 时 skip 也要退回 _AUTO_ORDER」这条回归。
+        run: python3 tools/tests/channel_rotate_test.py
+
       - name: install.sh --check 不得改动工作区
         run: |
           sh deploy/linux/install.sh --check

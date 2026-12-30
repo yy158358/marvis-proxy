@@ -391,7 +391,7 @@ def _note(name, ok):
     _LAST[name] = bool(ok)
 
 
-def mint(bus_info, guid="", openid="", login_type="6", timeout=10, qimei=None):
+def mint(bus_info, guid="", openid="", login_type="6", timeout=10, qimei=None, skip=()):
     """按 bus_info 出一张票。失败返回 ""（调用方会报 503，不再退回随机 uskey）。
 
     backend=auto 时按模块级 _AUTO_ORDER 依次试（official → local → qemu → phone →
@@ -403,13 +403,20 @@ def mint(bus_info, guid="", openid="", login_type="6", timeout=10, qimei=None):
     if not bus_info:
         return ""
     bk = backend()
-    # 缓存键带上实际后端：热切 uskey_backend 后，同一 bus_info 不能拿回上一通道的旧票
-    key = (bus_info, guid, openid, qimei or "", bk)
+    skip = tuple(skip or ())
+    # 缓存键带上实际后端与跳过集：热切 uskey_backend、或风控后跳过某通道重试时，
+    # 同一 bus_info 不能拿回上一通道的旧票
+    key = (bus_info, guid, openid, qimei or "", bk, skip)
     with _LOCK:
         if key in _CACHE:
             return _CACHE[key]
         u = ""
-        for name in (_AUTO_ORDER if bk == "auto" else (bk,)):
+        # 显式指定 backend 时只走那一条；但只要调用方给了 skip（= 风控后换通道重试），
+        # 就必须退回 _AUTO_ORDER 才能换得动 —— 否则 skip 掉唯一通道就无票可用。
+        order = _AUTO_ORDER if (bk == "auto" or skip) else (bk,)
+        for name in order:
+            if name in skip:
+                continue
             if name == "official":
                 u = _mint_official(bus_info, guid, openid, qimei)
             elif name == "qemu":
@@ -428,6 +435,20 @@ def mint(bus_info, guid="", openid="", login_type="6", timeout=10, qimei=None):
             _CACHE.clear()
         _CACHE[key] = u
         return u
+
+
+
+def usable_channels():
+    """当前设备上真正能出票的通道名列表（按 _AUTO_ORDER 顺序）。
+
+    用途：上游 403/4100404 时按这个列表依次跳过、换下一个通道重试。
+    只返回实测可用的 —— 不会把 Android 上恒不可用的 official 也算进来。
+    """
+    try:
+        det = (status() or {}).get("detail") or {}
+    except Exception:
+        det = {}
+    return [n for n in _AUTO_ORDER if det.get(n)]
 
 
 def bus_info(tag, conv, resp, scene, model, nonce, openid):

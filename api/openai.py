@@ -10,6 +10,7 @@ import uuid
 
 from cap import chat as chat_cap
 from cap import device as device_cap
+from cap import uskey as uskey_cap
 from cap import guard as guard_cap
 from core import live
 from core import risk as risk_cap
@@ -613,12 +614,43 @@ def chat(ctx, body, client_key):
         sys.stderr.flush()
         return True
 
+    # 风控时换出票通道重试（只在本机真正可用的通道之间轮换，不换指纹、不换号）
+    _skip_ch = []                 # 已试过并失败的通道
+    _ch_tried = [0]
+
+    def _try_next_channel(stream_flag):
+        """按本机可用通道列表跳过已失败的，换下一个通道重出票。返回 True 表示可以重试。"""
+        if not config.get("risk_rotate_channel", True):
+            return False
+        try:
+            usable = uskey_cap.usable_channels()
+        except Exception:
+            return False
+        if len(usable) <= 1:
+            return False                      # 只有一个可用通道，换不出来
+        # 把「当前这次用的通道」也算作已试过
+        cur = (uskey_cap.backend() or "")
+        tried = set(_skip_ch)
+        if cur and cur != "auto":
+            tried.add(cur)
+        nxt = [n for n in usable if n not in tried]
+        if not nxt:
+            return False
+        _ch_tried[0] += 1
+        _skip_ch.append(nxt[0])
+        sys.stderr.write("[risk] 4100404 → 换出票通道：跳过 %s，改用 %s 重试%s\n"
+                         % (",".join(sorted(tried)) or "(无)", nxt[0],
+                            "（流式）" if stream_flag else ""))
+        sys.stderr.flush()
+        return True
+
     # 循环里处理四类重试：401 续期、403 护栏升级、403 风控换码、预算不足重算
     for attempt in range(1, 7):
         try:
             meta = chat_cap.request_meta(slot)
             if want_stream:
-                resp = chat_cap.stream(acc, config, payload, meta=meta)
+                resp = chat_cap.stream(acc, config, payload, meta=meta,
+                                        skip_channels=tuple(_skip_ch))
                 st = getattr(resp, "status", 200)
                 _ti = meta.get("_timing") or {}
                 _timing_set(connect_ms=_ti.get("connect_ms"), reused=_ti.get("reused"))
@@ -642,6 +674,9 @@ def chat(ctx, body, client_key):
                         sys.stderr.flush()
                         payload = chat_cap.body(slot, messages, want_stream,
                                                 level=grd_level, ctx=ctx, **kw)
+                        continue
+                    if st == 403 and _code_of(raw_err) == "4100404" and _try_next_channel(True):
+                        # 换通道重试：payload 不变，只是下一轮 headers 里的票换成另一条通道出的
                         continue
                     if st == 403 and _code_of(raw_err) == "4100404" and _switch_account(True):
                         continue
@@ -677,7 +712,8 @@ def chat(ctx, body, client_key):
                     guard_cap.remember(ctx, grd_fp, grd_level)
                     guard_cap.note_ok()
                 return ("stream", name, slot, acc, resp, {"budget_raised": raised})
-            status, hdrs, raw, ms = chat_cap.call(acc, config, payload, meta=meta)
+            status, hdrs, raw, ms = chat_cap.call(acc, config, payload, meta=meta,
+                                                   skip_channels=tuple(_skip_ch))
         except device_cap.MarvisExtError as e:
             sys.stderr.write("[marvis_ext] %s\n" % e)
             sys.stderr.flush()
@@ -724,6 +760,8 @@ def chat(ctx, body, client_key):
             sys.stderr.write("[guard] 403 4100406 → 升级护栏到 level %d\n" % grd_level)
             sys.stderr.flush()
             payload = chat_cap.body(slot, messages, want_stream, level=grd_level, ctx=ctx, **kw)
+            continue
+        if status == 403 and _code_of(raw) == "4100404" and _try_next_channel(False):
             continue
         if status == 403 and _code_of(raw) == "4100404" and _switch_account(False):
             continue
