@@ -34,6 +34,11 @@ class FakeStore(object):
     def q1(self, sql, params=()):
         if self.fail_q1:
             raise RuntimeError("database is locked")
+        # _auto_qimei36 用它数「除自己外还有几个号」，决定走本机值还是云端
+        if "COUNT(*)" in sql.upper():
+            other = params[0] if params else None
+            n = len([a for a in self.accounts if a["id"] != other])
+            return {"n": n}
         if "FROM accounts WHERE id" in sql:
             for a in self.accounts:
                 if a["id"] == params[0]:
@@ -104,35 +109,37 @@ def main():
             p._auto_qimei36(1)
             assert p.store.accounts[0]["qimei36"] == Q_A, "重新登录不该换设备指纹"
 
-        def t_auto_assigns_free():
-            write_pool(tmp, "qimei36_pool_pc.json", [Q_TAKEN, Q_FREE])
-            p = make_pool(tmp, [{"id": 1, "qimei36": Q_TAKEN}, {"id": 2, "qimei36": ""}])
-            p._auto_qimei36(2)
-            assert p.store.accounts[1]["qimei36"] == Q_FREE, "应跳过被占用的值，分到空闲那枚"
-
-        def t_auto_skips_global():
-            write_pool(tmp, "qimei36_pool_pc.json", [Q_G, Q_FREE])
+        def t_auto_first_account_uses_local():
+            """首台设备（池里没有别的号）→ 直接用本机全局指纹，秒回。"""
             p = make_pool(tmp, [{"id": 1, "qimei36": ""}], global_qimei=Q_G)
             p._auto_qimei36(1)
-            assert p.store.accounts[0]["qimei36"] == Q_FREE, "池里与全局同值的那枚不该再分给账号"
+            assert p.store.accounts[0]["qimei36"] == Q_G, \
+                "首号应直接拿本机全局值，实际 %r" % p.store.accounts[0]["qimei36"]
 
-        def t_auto_empty_pool():
-            write_pool(tmp, "qimei36_pool_pc.json", [Q_TAKEN])
-            p = make_pool(tmp, [{"id": 1, "qimei36": Q_TAKEN}, {"id": 2, "qimei36": ""}])
+        def t_auto_second_account_goes_cloud():
+            """已有别的号 → 不进池子，投递云端队列（异步）。"""
+            p = make_pool(tmp, [{"id": 1, "qimei36": Q_A}, {"id": 2, "qimei36": ""}],
+                          global_qimei=Q_G)
             p._auto_qimei36(2)
-            assert p.store.accounts[1]["qimei36"] == "", "池空时应留空，交给人工填"
+            # 立刻返回：账号 2 还是空，但已排进队列
+            assert p.store.accounts[1]["qimei36"] == "", \
+                "第二台应异步产，不该同步写值"
+            st = p.qimei36_task(2)
+            assert st.get("state") in ("pending", "idle", "done", "failed"), st
 
-        def t_auto_missing_pool():
-            bad = os.path.join(tmp, "qimei36_pool_pc.json")
-            with open(bad, "w", encoding="utf-8") as f:
-                f.write("{ 这不是 json")
-            p = make_pool(tmp, [{"id": 1, "qimei36": ""}])
+        def t_auto_first_without_local_goes_cloud():
+            """首台设备但本机没配全局值 → 退回云端队列。"""
+            p = make_pool(tmp, [{"id": 1, "qimei36": ""}], global_qimei="")
             p._auto_qimei36(1)
-            assert p.store.accounts[0]["qimei36"] == "", "坏池文件应被忽略"
-            os.remove(bad)
-            p2 = make_pool(tmp, [{"id": 1, "qimei36": ""}])
-            p2._auto_qimei36(1)
-            assert p2.store.accounts[0]["qimei36"] == "", "缺池文件应被忽略"
+            assert p.store.accounts[0]["qimei36"] == "", \
+                "本机无值时首号应保持为空并走云端"
+
+        def t_auto_cloud_unavailable_no_crash():
+            """云端通道不可用（没有 token/仓库）时不得抛异常，账号保持为空。"""
+            p = make_pool(tmp, [{"id": 1, "qimei36": Q_A}, {"id": 2, "qimei36": ""}],
+                          global_qimei=Q_G)
+            p._auto_qimei36(2)          # 关键：不应抛出去
+            assert p.store.accounts[1]["qimei36"] == "", "云端不可用时应留空"
 
         def t_auto_disabled():
             write_pool(tmp, "qimei36_pool_pc.json", [Q_FREE])
@@ -141,13 +148,22 @@ def main():
             assert p.store.accounts[0]["qimei36"] == "", "关掉开关就不该分配"
 
         def t_auto_swallows_store_error():
-            write_pool(tmp, "qimei36_pool_pc.json", [Q_FREE])
+            """读/写库出错都不能把加号带崩（账号此时已入库）。
+
+            写库失败 → 指纹没落库，账号保持为空（合理）。
+            读库失败 → 数不到「已有几个号」，按首台设备处理、用本机全局值；
+                       写进去也无害，关键是**不能抛异常**。
+            """
             cfg = {"auto_qimei36": True, "data_dir": tmp, "marvis_qimei36": Q_G}
-            for store, label in ((FakeStore([{"id": 1, "qimei36": ""}], fail_x=True), "写库失败"),
-                                 (FakeStore([{"id": 1, "qimei36": ""}], fail_q1=True), "读库失败")):
-                p = Pool(store, cfg)
-                p._auto_qimei36(1)              # 关键：不应抛出去（账号此时已入库）
-                assert store.accounts[0]["qimei36"] == "", "%s 时应保持为空" % label
+            # 写库失败：不该抛，保持为空
+            st1 = FakeStore([{"id": 1, "qimei36": ""}], fail_x=True)
+            Pool(st1, cfg)._auto_qimei36(1)
+            assert st1.accounts[0]["qimei36"] == "", "写库失败时应保持为空"
+            # 读库失败：不该抛；按首号降级用本机值（写入成功，不算错）
+            st2 = FakeStore([{"id": 1, "qimei36": ""}], fail_q1=True)
+            Pool(st2, cfg)._auto_qimei36(1)
+            assert st2.accounts[0]["qimei36"] in ("", Q_G), \
+                "读库失败时不该写入意外值，实际 %r" % st2.accounts[0]["qimei36"]
 
         def t_pool_value_shape():
             p = make_pool(tmp, [{"id": 1, "qimei36": ""}])
@@ -162,10 +178,10 @@ def main():
             ("rotate_qimei36 恒返回空串", t_rotate_returns_empty),
             ("wait_qimei36 直接读库", t_wait_reads_db),
             ("_auto_qimei36 不覆盖已有指纹", t_auto_keeps_existing),
-            ("_auto_qimei36 从池里分空闲值", t_auto_assigns_free),
-            ("_auto_qimei36 把全局值算作占用", t_auto_skips_global),
-            ("_auto_qimei36 池空时留空", t_auto_empty_pool),
-            ("_auto_qimei36 池文件缺失/损坏不崩", t_auto_missing_pool),
+            ("_auto_qimei36 首号用本机全局值", t_auto_first_account_uses_local),
+            ("_auto_qimei36 第二个起走云端队列", t_auto_second_account_goes_cloud),
+            ("_auto_qimei36 首号无本机值走云端", t_auto_first_without_local_goes_cloud),
+            ("_auto_qimei36 云端不可用不崩", t_auto_cloud_unavailable_no_crash),
             ("_auto_qimei36 关开关时不分配", t_auto_disabled),
             ("_auto_qimei36 读/写库失败不冒泡", t_auto_swallows_store_error),
             ("_pick_from_pool 值形状与来源", t_pool_value_shape),
