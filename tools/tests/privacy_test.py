@@ -23,9 +23,25 @@ Q36 = re.compile(r'\b[0-9a-f]{24}[13]0[0-9a-f]{2}[0-9a-f]{8}\b', re.I)
 TOK = re.compile(r'\b(ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|mv_[A-Za-z0-9]{20,})\b')
 OPENID = re.compile(r'"?openid"?\s*[:=]\s*"?([0-9A-F]{32})"?', re.I)
 
-# 占位/示例值：全 0、递增 0123…、纯 f
-PLACEHOLDER = re.compile(
-    r'^(0{24}|f{24}|0123456789abcdef0123456789abcdef|[0-9a-f]*0{16,}[0-9a-f]*)$', re.I)
+# 占位/示例值。文档和测试里必须用「一眼就是假的」序列，这里统一放行：
+#   · 全 0 / 纯 f / 全 x
+#   · 以 0123456789abcdef 开头（递增序列）
+#   · 以 a1b2c3d4e5f60718 开头（成对递增）
+#   · 含 16 个以上连续 0
+PLACEHOLDER_PREFIXES = ("0123456789abcdef", "a1b2c3d4e5f60718", "deadbeefdeadbeef")
+
+def _is_placeholder(v):
+    v = v.lower()
+    if set(v) <= {"0"} or set(v) <= {"f"} or set(v) <= {"x"}:
+        return True
+    for pre in PLACEHOLDER_PREFIXES:
+        if v.startswith(pre):
+            return True
+    if "0" * 16 in v:
+        return True
+    return False
+
+
 
 SKIP_DIRS = ("data", "logs", "backups", "artifacts", "stats", "dev", "__pycache__", ".git")
 SKIP_FILES = ("config.json",)
@@ -68,7 +84,7 @@ def main():
         checked += 1
         for m in Q36.finditer(txt):
             v = m.group(0)
-            if PLACEHOLDER.match(v):
+            if _is_placeholder(v):
                 continue
             print("[FAIL] %s: 疑似真实 qimei36  %s" % (f, v))
             bad += 1
