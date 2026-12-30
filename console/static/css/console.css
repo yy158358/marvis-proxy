@@ -2116,8 +2116,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 /* ---------- 指纹行：值 + 两个操作按钮 ----------
-   三个 class 一组：.acc-q36-full（值）/ .acc-q36-acts（按钮组）/ .acc-q36-cloud（云端换）
-   曾经因一次合并整体丢失，导致 ⟳ 退化成浏览器默认按钮（白底灰框）。 */
+   整组一起定义，避免像之前那样分成两处、后者覆盖前者导致 gap 丢失。
+   尺寸：桌面 24px 盒子 / 16px 图标，手机 22px / 15px
+   间距：桌面 14px，手机 12px */
 .acc-kv .v:has(.acc-q36-full) {
   word-break: break-word;
 }
@@ -2129,33 +2130,34 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .acc-q36-acts {
   display: inline-flex;
   align-items: center;
+  gap: 14px;
   vertical-align: middle;
   margin-left: 12px;
 }
-
-/* 两个按钮同尺寸同结构：20px 方块 + 12px 图标，一个纸底一个青绿底，
-   视觉重量一致才不会显得一高一低 */
 .acc-q36-acts .acc-q36-edit,
 .acc-q36-acts .acc-q36-cloud {
   box-sizing: border-box;
   width: 24px; height: 24px;
-  margin-left: 0;
-  display: inline-flex; align-items: center; justify-content: center;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 5px;
   border: 1px solid transparent;
+  flex: 0 0 auto;
 }
 .acc-q36-acts .acc-q36-edit {
   background: var(--paper-sunken);
   border-color: var(--rule-soft);
   color: var(--ink-2);
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
 }
 .acc-q36-acts .acc-q36-edit:hover {
   background: var(--paper-deep);
   border-color: var(--rule);
   color: var(--ink);
 }
-/* 云端换指纹：青绿实底 + 白图标，和「切到此号」的红底按钮同一套语言
-   图标描边 2.2 是因为 19px 下 1.6 会显得发灰 */
 .acc-q36-acts .acc-q36-cloud {
   background: var(--teal);
   border-color: var(--teal);
@@ -2175,10 +2177,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .acc-q36-acts .acc-q36-cloud.is-busy svg { animation: acc-cloud-spin 1s linear infinite; }
 @keyframes acc-cloud-spin { to { transform: rotate(360deg); } }
 .acc-q36-acts .acc-q36-edit svg,
-.acc-q36-acts .acc-q36-cloud svg { width: 16px; height: 16px; }
+.acc-q36-acts .acc-q36-cloud svg { width: 16px; height: 16px; display: block; }
 
 @media (max-width: 560px) {
-  .acc-q36-acts { gap: 12px; margin-left: 10px; }
+  .acc-q36-acts { gap: 12px; margin-left: 8px; }
   .acc-q36-acts .acc-q36-edit,
   .acc-q36-acts .acc-q36-cloud { width: 22px; height: 22px; }
   .acc-q36-acts .acc-q36-edit svg,
