@@ -1,0 +1,86 @@
+name: runner-probe
+
+# 手动触发：Actions → runner-probe → Run workflow
+# 目的：确认 GitHub 的 arm64 / x86_64 runner 到底有没有 KVM，
+#      以及 arm64 上能否跑 KVM 加速的 Android 虚拟设备。
+on:
+  workflow_dispatch:
+
+jobs:
+  arm64:
+    name: ubuntu-24.04-arm 探测
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: 系统信息
+        run: |
+          echo "===== uname ====="
+          uname -a
+          echo "===== arch ====="
+          uname -m
+          echo "===== cpu ====="
+          nproc
+          lscpu | head -20
+          echo "===== mem ====="
+          free -h
+          echo "===== disk ====="
+          df -h /
+
+      - name: KVM 探测（关键）
+        run: |
+          set +e
+          echo "===== /dev/kvm ====="
+          ls -l /dev/kvm
+          echo "rc=$?"
+          echo "===== cpu 虚拟化标志 ====="
+          grep -c -E '(vmx|svm|fp)' /proc/cpuinfo
+          echo "===== kvm 内核模块 ====="
+          lsmod | grep -i kvm
+          echo "rc=$?"
+          echo "===== /sys/module/kvm* ====="
+          ls -d /sys/module/kvm* 2>/dev/null
+          echo "===== 尝试真正打开 ====="
+          python3 - <<'EOF'
+          import os, sys
+          try:
+              fd = os.open('/dev/kvm', os.O_RDWR)
+              # KVM_GET_API_VERSION = _IO(KVMIO, 0x00) = 0xAE00
+              import fcntl
+              ver = fcntl.ioctl(fd, 0xAE00)
+              print('KVM OPEN OK, api_version=%s' % ver)
+              os.close(fd)
+          except Exception as e:
+              print('KVM OPEN FAIL:', type(e).__name__, e)
+          EOF
+
+      - name: 容器能力
+        run: |
+          set +e
+          echo "===== cgroup ====="
+          cat /proc/self/cgroup
+          echo "===== capabilities ====="
+          grep -E 'CapEff|CapBnd' /proc/self/status
+          echo "===== 是否在容器里 ====="
+          ls -l /.dockerenv 2>/dev/null && echo "in docker"
+          cat /proc/1/cgroup 2>/dev/null | head -3
+
+  x86_64:
+    name: ubuntu-latest 探测（对照）
+    runs-on: ubuntu-latest
+    steps:
+      - name: KVM 探测
+        run: |
+          set +e
+          uname -m
+          ls -l /dev/kvm
+          echo "rc=$?"
+          grep -c -E '(vmx|svm)' /proc/cpuinfo
+          lsmod | grep -i kvm
+          python3 - <<'EOF'
+          import os, fcntl
+          try:
+              fd = os.open('/dev/kvm', os.O_RDWR)
+              print('KVM OPEN OK, api=%s' % fcntl.ioctl(fd, 0xAE00))
+              os.close(fd)
+          except Exception as e:
+              print('KVM OPEN FAIL:', type(e).__name__, e)
+          EOF

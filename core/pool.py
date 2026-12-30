@@ -15,13 +15,14 @@
 import sys
 import json
 import os
+import queue
 import threading
 
 from core.store import now
 
 # 设备指纹不再生成，只从「真值池」分配：脚本注册出来的值上游只放行 1~2 次对话，
 # 之后恒 403/4100404，换任何参数都没用。池文件在 data_dir 下，PC 池优先。
-_POOL_EMPTY_NOTE = "真值池里没有空闲值：请补一枚真实设备的 qimei36（脚本生成的值会被风控）"
+_POOL_EMPTY_NOTE = "没拿到设备指纹：云端产指纹通道未就绪（检查 qimei_gh_repo / token / GitHub 授权），本次留空并回退全局 marvis_qimei36"
 
 class Pool(object):
     def __init__(self, store, config):
@@ -30,6 +31,14 @@ class Pool(object):
         self._lock = threading.Lock()          # 保护 refresh 单飞
         self._refreshing = set()                # openid
         self._inflight = {}                     # account_id -> 计数
+
+        # 云端产指纹：排队 + 单个后台线程串行处理（一次 CI 约 30 秒，不能并发打）
+        self._q36q = queue.Queue()
+        self._q36_pending = set()               # 正在排队/生成中的 account_id
+        self._q36_done = {}                     # account_id -> {"ok":bool,"q36":str,"err":str}
+        self._q36_plock = threading.Lock()
+        t = threading.Thread(target=self._q36_worker, name="qimei36-cloud", daemon=True)
+        t.start()
 
     # ---------- 增删查 ----------
     def add_account(self, info, note=""):
@@ -63,10 +72,14 @@ class Pool(object):
         return account_id
 
     def _auto_qimei36(self, account_id):
-        """给号分一枚设备指纹：只从真值池拿现成的，不再生成。
+        """给号分一枚设备指纹。
 
-        不阻塞加号、失败不影响账号可用：已有指纹就不动；只挑没被账号或全局值占用的；
-        池空或写库失败就保持为空，回退全局值。``config.auto_qimei36 = false`` 可关掉。
+        规则（按用户要求）：
+          · 池里**还没有别的号**（这是第一台设备）→ 优先用本机的 qimei36
+            （config.marvis_qimei36，或从本机 Marvis 客户端探测出来的真值），同步秒回
+          · **已有号**（第二台及以上）→ 投递后台队列，由云端产一枚新的（约 30 秒，不阻塞加号）
+
+        关掉：``config.auto_qimei36 = false``；只关云端：``auto_qimei36_cloud = false``。
         """
         if not self.config.get("auto_qimei36", True):
             return
@@ -74,22 +87,120 @@ class Pool(object):
             row = self.store.q1("SELECT qimei36 FROM accounts WHERE id=?", (account_id,))
             if row and (row["qimei36"] or "").strip():
                 return
-            with self._lock:                   # 两个号同时加号时别挑到同一枚
-                pick = self._pick_from_pool()
-                if pick is None:
-                    sys.stderr.write("[pool] 账号 #%d 没分到设备指纹。%s\n"
-                                     % (account_id, _POOL_EMPTY_NOTE))
-                    return
-                q36, src = pick
-                self.store.x("UPDATE accounts SET qimei36=? WHERE id=?", (q36, account_id))
+            cnt = self.store.q1("SELECT COUNT(*) AS n FROM accounts WHERE id<>?", (account_id,))
+            others = int(cnt["n"]) if cnt is not None else 0
+        except Exception:
+            others = 0
+
+        # ---- 第一台设备：优先本地 ----
+        if others == 0:
+            local = self._local_qimei36()
+            if local:
+                try:
+                    self.store.x("UPDATE accounts SET qimei36=? WHERE id=?", (local, account_id))
+                    with self._q36_plock:
+                        self._q36_done[account_id] = {"ok": True, "q36": local}
+                    sys.stderr.write("[pool] 账号 #%s 是首台设备，用本机指纹 %s\n"
+                                     % (account_id, local))
+                except Exception as e:
+                    sys.stderr.write("[pool] 账号 #%s 写入本机指纹失败：%r\n" % (account_id, e))
+                return
+            sys.stderr.write("[pool] 账号 #%s 是首台设备，但本机没有可用指纹 → 改走云端\n"
+                             % account_id)
+
+        with self._q36_plock:
+            if account_id in self._q36_pending:
+                return
+            self._q36_pending.add(account_id)
+            self._q36_done.pop(account_id, None)
+        self._q36q.put(account_id)
+        sys.stderr.write("[pool] 账号 #%s 已排入云端产指纹队列（前面还有 %d 个）\n"
+                         % (account_id, self._q36q.qsize() - 1))
+        sys.stderr.flush()
+
+    def _local_qimei36(self):
+        """取本机可用的 qimei36：先看 config.marvis_qimei36，再从客户端日志探测。"""
+        g = (self.config.get("marvis_qimei36") or "").strip().lower()
+        if len(g) == 36:
+            return g
+        try:
+            from cap import autoconfig
+            v = (autoconfig.detect_qimei36_from_logs() or "").strip().lower()
+            if len(v) == 36:
+                # 顺手写回全局值，下次直接用
+                try:
+                    self.config["marvis_qimei36"] = v
+                except Exception:
+                    pass
+                return v
+        except Exception:
+            pass
+        return ""
+
+    def qimei36_task(self, account_id):
+        """查询某账号的云端产指纹进度：idle / pending / done / failed。"""
+        with self._q36_plock:
+            if account_id in self._q36_pending:
+                return {"state": "pending"}
+            r = self._q36_done.get(account_id)
+        if not r:
+            return {"state": "idle"}
+        if r.get("ok"):
+            return {"state": "done", "qimei36": r.get("q36") or ""}
+        return {"state": "failed", "reason": r.get("err") or ""}
+
+    def _q36_worker(self):
+        """后台串行：从队列取 account_id → 云端产指纹 → 写库。"""
+        while True:
+            aid = self._q36q.get()
+            res = {"ok": False, "err": "unknown"}
+            try:
+                q36 = self._mint_from_cloud()
+                if q36:
+                    self.store.x("UPDATE accounts SET qimei36=? WHERE id=?", (q36, aid))
+                    sys.stderr.write("[pool] 账号 #%s 云端产到设备指纹 %s\n" % (aid, q36))
+                    res = {"ok": True, "q36": q36}
+                else:
+                    sys.stderr.write("[pool] 账号 #%s 云端产指纹失败（保持为空）\n" % aid)
+                    res = {"ok": False, "err": "云端产指纹失败（通道未就绪或超时）"}
+            except Exception as e:
+                sys.stderr.write("[pool] 账号 #%s 产指纹异常：%r\n" % (aid, e))
+                res = {"ok": False, "err": repr(e)[:160]}
+            finally:
+                with self._q36_plock:
+                    self._q36_pending.discard(aid)
+                    self._q36_done[aid] = res
+                    # 只保留最近 200 条，避免长跑内存涨
+                    if len(self._q36_done) > 200:
+                        for k in list(self._q36_done)[:50]:
+                            self._q36_done.pop(k, None)
+                try:
+                    self._q36q.task_done()
+                except Exception:
+                    pass
+
+    def _mint_from_cloud(self):
+        """池子空时，通过 GitHub Actions 让官方 SDK 注册一枚新指纹。失败返回空串。
+
+        config.auto_qimei36_cloud（默认 true）可关闭；通道没配好会直接返回空。
+        """
+        if not self.config.get("auto_qimei36_cloud", True):
+            return ""
+        try:
+            from cap import qimei_cloud
+            st = qimei_cloud.status(self.config)
+            if not st.get("ok"):
+                return ""
+            sys.stderr.write("[pool] 正在云端产一枚新指纹（约 30 秒）…\n")
+            sys.stderr.flush()
+            q = qimei_cloud.mint(self.config)
+            if q and len(q) == 36:
+                sys.stderr.write("[pool] 云端产指纹成功：%s\n" % q)
+                return q.lower()
+            sys.stderr.write("[pool] 云端产指纹失败（超时或通道异常）\n")
         except Exception as e:
-            # 分指纹是锦上添花，读池/写库出错绝不能把加号带崩（账号此时已经入库了）
-            sys.stderr.write("[pool] 账号 #%s 分配设备指纹失败：%r（保持为空）\n"
-                             % (account_id, e))
-            return
-        sys.stderr.write("[pool] 账号 #%d 从 %s 分到设备指纹 %s（真值；"
-                         "要复检可用性跑 tools/qimei36_check.py）\n"
-                         % (account_id, src, q36))
+            sys.stderr.write("[pool] 云端产指纹异常：%r\n" % e)
+        return ""
 
     def _pick_from_pool(self):
         """从真值池挑一枚没人占用的 qimei36，返回 (值, 池文件名)；池空返回 None。"""

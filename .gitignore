@@ -80,3 +80,46 @@ maintenance/
 tools/bionic_shim/fns_gen.h
 tools/bionic_shim/mint_r
 tools/bionic_shim/mint_r.c
+
+# 备份文件一律不提交（里面含真实指纹 / token）
+config.json.bak*
+config.*.bak*
+*.bak.*
+.bak-*
+
+# 逆向产物 / 抓包 / 本机统计（非运行必需，避免体积与冗余）
+artifacts/
+stats/history.json
+*.pyc
+*.bak-*
+
+# 本机研究工具（依赖 VMOS/adb，内嵌真实指纹样例，不分发）
+tools/qimei36_scan.py
+tools/qimei36_vmos.py
+tools/qimei36_frida.py
+
+# ---- 第三方二进制 / 编译产物：不随仓库分发（用户本机自行生成或安装）----
+# 腾讯 QIMEI SDK 副本（首次出票时由 cap/autoconfig 从本机客户端复制并 patch）
+# 垫片 .so 与编译好的 mint_uk（用 tools/bionic_shim/build.sh 现场生成）
+# qemu 二进制与 rootfs（用 tools/qemu_setup.sh 安装）
+# 官方原生库（首次出票时自动从本机 Marvis 客户端复制）
+
+
+# ---- 一次性研究/调试脚本（运行时与 CI 都不引用）----
+tools/accept.py
+tools/autostart-hook.sh
+tools/device_env.py
+tools/grab_device.py
+tools/newenv.py
+tools/task_tail.py
+tools/usage_tail.py
+tools/xlate_prep.py
+tools/mcp_image_server.py
+tools/provider_selfcheck.py
+tools/uskey_channel_test.py
+tools/wire_selftest.py
+tools/qimei_request.py
+tools/extract_marvis_dll.py
+tools/parse_capture.py
+tools/qimei_sign_func_disasm.txt
+tools/qimei_android_natives.txt

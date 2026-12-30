@@ -31,6 +31,7 @@ on:
       - "core/**"
       - "cap/**"
       - "console/static/js/**"
+      - "tools/tests/**"
       - ".github/workflows/ci.yml"
   pull_request:
   workflow_dispatch:
@@ -77,6 +78,29 @@ jobs:
 
       - name: 账号池冒烟（10 项，纯内存，不碰真实库）
         run: python3 tools/tests/pool_smoke.py
+
+      - name: Python 语法与关键模块导入
+        # 云端产指纹 / GitHub 授权是后加的三块（qimei_cloud / github_device /
+        # github_oauth），写错时只有用户点到那一刻才炸，CI 先导入一遍最便宜。
+        run: python3 tools/tests/py_import_test.py
+
+      - name: 前端 JS 语法与模板嵌套
+        # node --check 抓不到「模板字符串嵌套错位」——那次把
+        # `<div class="acc-kv-list">${items.map(...` 拼了两遍，语法是配对的，
+        # 浏览器却直接 SyntaxError 白屏。这个脚本两种都查。
+        run: python3 tools/tests/js_syntax_test.py
+
+      - name: 配置键完整性
+        # config.example.json 是用户拿到的模板；少一个键不会报错，只会静默失效。
+        run: python3 tools/tests/config_keys_test.py
+
+      - name: 隐私防线（真实指纹 / 令牌不得入库）
+        run: python3 tools/tests/privacy_test.py
+
+      - name: 云端产指纹模块单测（离线）
+        # 只测纯逻辑：默认仓库必须为空、workflow 里不得出现具体仓库名、
+        # binpack 能打出含 grab.py 的 tar。真跑 Actions 依赖外网，不在 CI 里测。
+        run: python3 tools/tests/qimei_cloud_test.py
 
       - name: install.sh --check 不得改动工作区
         run: |

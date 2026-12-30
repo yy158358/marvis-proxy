@@ -1001,6 +1001,20 @@ class Handler(BaseHTTPRequestHandler):
                 if not q_ok and not self._admin_ok():
                     return self._deny_key()
                 return self._file(path[len("/files/"):])
+            if path == "/admin/github/status":
+                if not self._admin_ok():
+                    return self._json(401, {"error": "admin_token 不对"})
+                from cap import github_oauth as _gh
+                from cap import github_device as _gd
+                st = _gh.status(self.ctx["config"])
+                dev = _gd.status(self.ctx["config"])
+                st["device_ok"] = dev.get("ok")
+                st["client_id"] = (_gh._cfg(self.ctx["config"])["client_id"] or "")[:8] + ("…" if _gh._cfg(self.ctx["config"])["client_id"] else "")
+                return self._json(200, st)
+            if path == "/admin/qimei_cloud":
+                if not self._admin_ok():
+                    return self._json(401, {"error": "admin_token 不对"})
+                return self._json(200, admin_api.qimei_cloud_status(self.ctx))
             if path == "/admin/sanitize":
                 if not self._admin_ok():
                     return self._json(401, {"error": "admin_token 不对"})
@@ -1115,6 +1129,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._error_from_exc(e)
         except Exception as e:
             return self._error_from_exc(e)
+
+    def _html_ok(self, msg):
+        body = ("<!doctype html><meta charset=utf-8><title>marvis-proxy</title>"
+                "<body style=\"font:14px/1.7 system-ui;padding:40px;max-width:640px;margin:auto\">"
+                "<h3>GitHub 授权</h3><p>%s</p>" % msg).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         self._body_read = False
@@ -1250,6 +1274,62 @@ class Handler(BaseHTTPRequestHandler):
                     if rest.endswith(suffix):
                         return self._json(200, fn(self.ctx, rest[:-len(suffix)]))
                 return self._json(404, {"error": "not found: " + path})
+            if path == "/admin/github/device/start":
+                if not self._admin_ok():
+                    return self._json(401, {"error": "admin_token 不对"})
+                from cap import github_device as _gd
+                return self._json(200, _gd.start(self.ctx["config"]))
+            if path == "/admin/github/device/poll":
+                if not self._admin_ok():
+                    return self._json(401, {"error": "admin_token 不对"})
+                from cap import github_device as _gd
+                b = self._body() or {}
+                res = _gd.poll(self.ctx["config"], sid=str(b.get("sid") or ""))
+                if res.get("state") == "done" and res.get("token"):
+                    keys = {"qimei_gh_token": res["token"]}
+                    try:
+                        admin_api._save_config_keys(keys)
+                        self.ctx["config"].update(keys)
+                    except Exception as e:
+                        res = {"ok": False, "state": "error", "reason": "写配置失败：%s" % str(e)[:160]}
+                    res.pop("token", None)   # 不回传明文
+                return self._json(200, res)
+            if path == "/admin/github/login":
+                from cap import github_oauth as _gh
+                try:
+                    url, _ = _gh.start(self.ctx["config"])
+                except Exception as e:
+                    return self._json(500, {"error": str(e)[:200]})
+                self.send_response(302)
+                self.send_header("Location", url)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if path.startswith("/admin/github/callback"):
+                from cap import github_oauth as _gh
+                qs = parse_qs(u.query)
+                code = (qs.get("code") or [""])[0]
+                state = (qs.get("state") or [""])[0]
+                res = _gh.finish(self.ctx["config"], code=code, state=state)
+                if res.get("ok"):
+                    keys = {"qimei_gh_token": res["token"]}
+                    try:
+                        admin_api._save_config_keys(keys)
+                        self.ctx["config"].update(keys)
+                    except Exception as e:
+                        return self._html_ok("授权成功，但写配置失败：%s" % str(e)[:200])
+                    return self._html_ok(
+                        "GitHub 授权成功（%s）。token 已保存，可以关掉这个页面回到控制台。"
+                        % (res.get("login") or "ok"))
+                return self._html_ok("授权失败：%s" % (res.get("reason") or "未知"))
+            if path == "/admin/qimei_cloud/save":
+                if not self._admin_ok():
+                    return self._json(401, {"error": "admin_token 不对"})
+                return self._json(200, admin_api.qimei_cloud_save(self.ctx, self._body()))
+            if path == "/admin/qimei_cloud/init":
+                if not self._admin_ok():
+                    return self._json(401, {"error": "admin_token 不对"})
+                return self._json(200, admin_api.qimei_cloud_init(self.ctx, self._body()))
             if path.startswith("/admin/accounts/"):
                 if not self._admin_ok():
                     return self._json(401, {"error": "admin_token 不对"})
@@ -1645,8 +1725,8 @@ def main():
     print("marvis-proxy listening http://%s:%s  data=%s" % (cfg["host"], cfg["port"], cfg["data_dir"]))
     print("log -> %s（超过 %d MB 滚动成 serve.log.1）" % (log_path or "(落盘失败，只打到屏幕)", LOG_MAX // (1024 * 1024)))
     # 设备指纹的用法提醒（终端里红色；写进日志时不着色）
-    _tip = ("提示：qimei36 可以换设备用，但同一时间只能一台在用；"
-            "多台同时用会被风控（403 / 4100404）。")
+    _tip = ("提示：指纹可在账号详情里点 ⟳ 由云端换新（约 30 秒）；"
+            "同一指纹不要同时挂在多个账号上，多台同时用会被风控（403 / 4100404）。")
     if sys.stdout.isatty():
         print("\033[31m%s\033[0m" % _tip)
     else:

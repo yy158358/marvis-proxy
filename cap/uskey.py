@@ -65,14 +65,15 @@ _LOCAL_ERR = ""
 _LAST = {"official": None, "pure": None, "local": None, "qemu": None}
 
 # auto 模式的通道顺序（mint() 与 status() 共用这一份）。按平台各排一份：
-#   Windows：official（官方调用，首选）→ pure（纯 Python 兜底）
+#   Windows：pure（纯 Python，不依赖原生库，首选）→ official（官方调用兜底）
 #             local/qemu/phone 是 Android/Linux 专属，Windows 上恒不可用，留在末尾只做占位。
-#   POSIX  ：local（真机 .so，票最接近客户端）→ qemu → phone → official（一般不可用）→ pure
-# 想反过来（例如 Windows 上强制走纯 Python）就把 uskey_backend 设成 "pure"。
+#   POSIX  ：local（真机 .so，票最接近客户端）→ pure（纯 Python 兜底）
+#             → qemu → phone → official（Android/Linux 上一般不可用）
+# 想固定某一条就把 uskey_backend 设成对应的通道名。
 if os.name == "nt":
-    _AUTO_ORDER = ("official", "pure", "local", "qemu", "phone")
+    _AUTO_ORDER = ("pure", "official", "local", "qemu", "phone")
 else:
-    _AUTO_ORDER = ("local", "qemu", "phone", "official", "pure")
+    _AUTO_ORDER = ("local", "pure", "qemu", "phone", "official")
 
 # 出票结果缓存（同一 bus_info+qimei 复用票）。只缓存成功的票。
 _CACHE = {}

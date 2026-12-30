@@ -114,7 +114,7 @@ function detailBody(a) {
     ['凭证', `token ${fmtInt(a.token_len)} 字符 · ${a.has_refresh ? '有 refresh' : '无 refresh'}`, 'wide'],
   ];
   return h(`<div class="acc-detail">
-      <div class="acc-kv-list">${items.map(([k, v, cls]) => `<div class="acc-kv${cls ? ' ' + cls : ''}"><span class="k">${esc(k)}</span><span class="v">${esc(v)}${cls && cls.includes('q36') ? `<button class="acc-q36-edit" data-act="qimei" data-id="${a.id}" title="填写真实设备指纹（36 位十六进制）" aria-label="填写设备指纹"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2-8 8H3.5v-2l8-8z"/></svg></button>` : ''}</span></div>`).join('')}</div>
+      <div class="acc-kv-list">${items.map(([k, v, cls]) => `<div class="acc-kv${cls ? ' ' + cls : ''}"><span class="k">${esc(k)}</span><span class="v">${cls && cls.includes('q36') ? `<span class="acc-q36-full">${esc(v)}</span><span class="acc-q36-acts"><button class="acc-q36-edit" data-act="qimei" data-id="${a.id}" title="填写真实设备指纹（36 位十六进制）" aria-label="填写设备指纹"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2-8 8H3.5v-2l8-8z"/></svg></button><button class="acc-q36-cloud" data-act="rotate_qimei" data-id="${a.id}" title="云端生成一枚新的合法指纹（约 30 秒）" aria-label="云端换指纹"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5V5H11"/></svg></button></span>` : esc(v)}</span></div>`).join('')}</div>
       <div class="acc-detail-note">
         <span class="acc-detail-note-label">备注</span>
         <span class="acc-detail-note-text">${esc(a.note || '—')}</span>
@@ -334,6 +334,256 @@ function editQimei(a) {
     ],
   });
   setTimeout(() => { input.focus(); input.select(); }, 60);
+}
+
+/* 加号/换指纹后：轮询后台产指纹进度，完成后刷新列表 */
+async function pollQimeiTask(id, tries = 20) {
+  for (let i = 0; i < tries; i++) {
+    await new Promise((ok) => setTimeout(ok, 4000));
+    try {
+      const r = await api.post(`/admin/accounts/${id}/qimei_task`, {});
+      if (r.state === 'done') {
+        toast(`#${id} 指纹已就绪：${(r.qimei36 || '').slice(0, 8)}…`, 'good');
+        if (typeof reloadRef === 'function') await reloadRef();
+        refreshOpenDetail();
+        return;
+      }
+      if (r.state === 'failed') {
+        toast(`#${id} 云端产指纹失败：${r.reason || '未知'}`, 'warn');
+        return;
+      }
+    } catch (_) { /* 忽略单次失败 */ }
+  }
+  toast(`#${id} 指纹仍在生成中，稍后刷新查看`, 'info');
+}
+
+function cloudPanel() {
+  const box = h(`<details class="cloud-set">
+    <summary class="cloud-set-head"><span class="cloud-set-title">云端产指纹</span>
+      <span class="cloud-set-state" id="cloud-state">检查中…</span></summary>
+    <div class="cloud-set-body">
+      <p class="cloud-set-tip">点 ⟳ 触发一次 CI，由官方 SDK 注册一枚新 qimei36（约 30 秒）。<br>
+      仓库和 token 都用你自己的，不填就用不了这个按钮。</p>
+      <label class="cloud-set-row"><span>仓库</span>
+        <input id="cloud-repo" type="text" placeholder="你的用户名/runtime-bins" autocomplete="off"></label>
+      <label class="cloud-set-row"><span>Token</span>
+        <input id="cloud-token" type="password" placeholder="github_pat_…（已保存则留空）" autocomplete="off"></label>
+      <label class="cloud-set-check">
+        <input id="cloud-create" type="checkbox">
+        <span>顺手帮我建仓库（需 Account → Administration 写权限；不勾就自己先建空仓库）</span>
+      </label>
+      <div class="cloud-dev-code" id="cloud-dev-code" hidden>
+        <div class="cloud-dev-label">在下面的页面输入这个配对码</div>
+        <div class="cloud-dev-value" id="cloud-dev-value">--------</div>
+        <a class="cloud-dev-link" id="cloud-dev-link" href="https://github.com/login/device"
+           target="_blank" rel="noopener">打不开页面？点这里手动打开 github.com/login/device →</a>
+      </div>
+      <div class="cloud-set-acts">
+        <button id="cloud-gh" class="btn btn-sm" type="button" hidden>GitHub 网页授权</button>
+        <button id="cloud-dev" class="btn btn-sm" type="button">GitHub 设备码授权</button>
+        <button id="cloud-save" class="btn btn-sm" type="button">保存</button>
+        <button id="cloud-init" class="btn btn-sm btn-primary" type="button">一键初始化</button>
+        <button id="cloud-check" class="btn btn-sm" type="button">检查仓库</button>
+        <span class="cloud-set-msg" id="cloud-msg"></span>
+      </div>
+      <p class="cloud-set-note">初始化会建仓库 → 提交 workflow → 建 release → 上传原生库。<br>
+      需 token 有 Administration / Contents / Actions 权限，本机需装 Marvis 客户端。</p>
+    </div>
+  </details>`);
+
+  const repoEl = box.querySelector('#cloud-repo');
+  const tokEl = box.querySelector('#cloud-token');
+  const msgEl = box.querySelector('#cloud-msg');
+  const stEl = box.querySelector('#cloud-state');
+
+  const setMsg = (t, cls) => { msgEl.textContent = t || ''; msgEl.className = 'cloud-set-msg' + (cls ? ' ' + cls : ''); };
+
+  async function refresh() {
+    try {
+      const d = await api.get('/admin/qimei_cloud');
+      if (d.repo && !repoEl.value) repoEl.value = d.repo;
+      // 原生库：本地有就用本地，没有就看线上 release 是否已有 bins
+      const parts = [];
+      if (d.has_native) parts.push('原生库（本地）');
+      else if (d.online_bins && d.online_bins.present) parts.push('原生库（线上 ' + (d.online_bins.size / 1048576).toFixed(1) + ' MB）');
+      else parts.push('缺原生库');
+      parts.push(d.has_token ? '已授权' : '未授权');
+      parts.push(d.repo || '未填仓库');
+      stEl.textContent = parts.join(' · ');
+      stEl.dataset.ok = d.ready ? '1' : '0';
+
+      if (d.ready) {
+        setMsg(d.bins_source === 'online'
+          ? '已就绪（用线上已有的 bins，本机不需要原生库）'
+          : '已就绪', 'is-good');
+      } else if (!d.has_native && !(d.online_bins && d.online_bins.present)
+                 && d.missing_native && d.missing_native.length) {
+        setMsg('本机缺：' + d.missing_native.join(', ') + '；线上也没有 bins —— 装一次 Marvis 客户端后点「一键初始化」', 'is-bad');
+      } else if (d.reason) {
+        setMsg(d.reason, 'is-bad');
+      }
+      // 网页授权需要 client_secret（只有部署者自己有），设备码只需要 client_id
+      try {
+        const g = await api.get('/admin/github/status');
+        const ghBtn = box.querySelector('#cloud-gh');
+        if (ghBtn) ghBtn.hidden = !g.ok;
+        const devBtn = box.querySelector('#cloud-dev');
+        if (devBtn) devBtn.disabled = !(g.client_id || g.ok);
+        if (!g.ok && !g.client_id) {
+          // 连 client_id 都没有：提示部署者去填
+        }
+      } catch (_) {}
+    } catch (e) {
+      stEl.textContent = '检查失败';
+    }
+  }
+
+  // GitHub OAuth 授权（拿的是用户自己的 token，不涉及项目作者的账号）
+  box.querySelector('#cloud-gh').addEventListener('click', async () => {
+    try {
+      const st = await api.get('/admin/github/status');
+      if (!st.ok) {
+        setMsg('未配置 OAuth App：需要主人先在 config.json 填 github_oauth_client_id / client_secret（见 README）', 'is-bad');
+        return;
+      }
+      setMsg('正在跳转 GitHub 授权…');
+      const w = window.open('/admin/github/login', '_blank', 'width=520,height=680');
+      if (!w) { setMsg('弹窗被拦截，请允许弹窗后重试', 'is-bad'); return; }
+      // 轮询：授权完成后 token 会被写入，state 会变为「token 已存」
+      let n = 0;
+      const timer = setInterval(async () => {
+        n++;
+        try {
+          const d = await api.get('/admin/qimei_cloud');
+          if (d.has_token) {
+            clearInterval(timer);
+            try { w.close(); } catch (_) {}
+            setMsg('已用 GitHub 授权，token 已保存', 'is-good');
+            await refresh();
+          }
+        } catch (_) {}
+        if (n > 60) { clearInterval(timer); setMsg('等待授权超时（可手动填 token）', 'is-bad'); }
+      }, 2000);
+    } catch (err) { setMsg(err.message || '打开授权失败', 'is-bad'); }
+  });
+
+  // 设备码授权：用户只输 8 位码，不用给密码
+  box.querySelector('#cloud-dev').addEventListener('click', async () => {
+    // 先同步开一个空白窗（必须在用户手势的同一帧里，否则会被弹窗拦截），
+    // 拿到授权地址后再把它导过去 —— 这样点一下就能自动跳到 GitHub。
+    let win = null;
+    try { win = window.open('', '_blank'); } catch (_) {}
+    try {
+      const r = await api.post('/admin/github/device/start', {});
+      if (!r.ok) {
+        if (win) { try { win.close(); } catch (_) {} }
+        setMsg(r.reason || '获取设备码失败', 'is-bad');
+        return;
+      }
+      const code = r.user_code, uri = r.verification_uri;
+      try { navigator.clipboard && navigator.clipboard.writeText(code); } catch (_) {}
+      // 大号显示配对码 + 可点链接
+      const codeBox = box.querySelector('#cloud-dev-code');
+      const codeVal = box.querySelector('#cloud-dev-value');
+      const codeLink = box.querySelector('#cloud-dev-link');
+      if (codeVal) codeVal.textContent = code;
+      if (codeLink) codeLink.href = uri;
+      if (codeBox) { codeBox.hidden = false; codeBox.dataset.copied = '1'; }
+      if (win && !win.closed) {
+        try { win.location.href = uri; } catch (_) { win = null; }
+      }
+      setMsg(win ? '已在浏览器打开授权页，输入配对码后点 Authorize…'
+                 : '弹窗被拦截了，点上面那个链接手动打开授权页…', '');
+      let n = 0, stop = false;
+      while (!stop && n++ < 120) {
+        await new Promise((ok) => setTimeout(ok, Math.max(3000, (r.interval || 5) * 1000)));
+        try {
+          const p = await api.post('/admin/github/device/poll', { sid: r.sid });
+          if (p.state === 'done') {
+            setMsg('授权成功，token 已保存（' + (p.login || '') + '）', 'is-good');
+            const cb = box.querySelector('#cloud-dev-code'); if (cb) cb.hidden = true;
+            stop = true;
+            await refresh();
+          } else if (p.state === 'denied') { setMsg('你拒绝了授权', 'is-bad'); stop = true; }
+          else if (p.state === 'expired') { setMsg('设备码过期，请重新点一次', 'is-bad'); stop = true; }
+        } catch (_) {}
+      }
+      if (!stop) setMsg('等待授权超时', 'is-bad');
+    } catch (err) { setMsg(err.message || '设备码授权失败', 'is-bad'); }
+  });
+
+  box.querySelector('#cloud-save').addEventListener('click', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true;
+    setMsg('保存中…');
+    try {
+      await api.post('/admin/qimei_cloud/save', { repo: repoEl.value.trim(), token: tokEl.value.trim() });
+      tokEl.value = '';
+      setMsg('已保存', 'is-good');
+      await refresh();
+    } catch (err) { setMsg(err.message || '保存失败', 'is-bad'); }
+    finally { btn.disabled = false; }
+  });
+
+  // 只检查、不改动：仓库在不在 → release 里有没有 bins → 本机有没有原生库
+  box.querySelector('#cloud-check').addEventListener('click', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true;
+    setMsg('检查中…');
+    try {
+      const d = await api.get('/admin/qimei_cloud');
+      const parts = [];
+      parts.push(d.repo ? '仓库 ' + d.repo : '未填仓库');
+      if (d.online_bins && d.online_bins.checked) {
+        parts.push(d.online_bins.present
+          ? '已有原生库 ' + (d.online_bins.size / 1048576).toFixed(1) + ' MB'
+          : '仓库里还没有原生库');
+      }
+      parts.push(d.has_native ? '本机有原生库' : '本机无原生库');
+      if (d.ready) {
+        setMsg(parts.join(' · ') + ' —— 可直接出票', 'is-good');
+      } else if (d.bins_source === 'none' && d.repo) {
+        setMsg(parts.join(' · ') + ' —— 先在装过 Marvis 的机器上点一次「一键初始化」', 'is-bad');
+      } else {
+        setMsg(parts.join(' · ') + (d.reason ? ' —— ' + d.reason : ''), 'is-bad');
+      }
+      await refresh();
+    } catch (err) { setMsg(err.message || '检查失败', 'is-bad'); }
+    finally { btn.disabled = false; }
+  });
+
+  box.querySelector('#cloud-init').addEventListener('click', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true;
+    setMsg('初始化中：建仓库 → 提交 workflow → 上传原生库（约 1 分钟）…');
+    try {
+      const repoNameEl = document.getElementById('cloud-create');
+      const createRepo = !!(repoNameEl && repoNameEl.checked);
+      const cur = (repoEl.value || '').trim();
+      const nameOnly = cur || 'runtime-bins';   // 原样传后端，支持「用户名/仓库名」
+      const r = await api.post('/admin/qimei_cloud/init', {
+        repo_name: nameOnly, token: tokEl.value.trim(), create_repo: createRepo,
+      });
+      if (r.ok) {
+        const m = r.mode === 'reused'
+          ? '仓库里已有原生库，直接可用（这台机器不需要原生库）'
+          : '已打包本机原生库并上传，之后任何设备都能复用';
+        setMsg('完成：' + (r.repo || '') + ' —— ' + m, 'is-good');
+        tokEl.value = '';
+        if (r.repo) repoEl.value = r.repo;
+      } else if (r.mode === 'need_native') {
+        setMsg('这台机器没有原生库，仓库里也没有 bins-pack.tgz。'
+             + '请在装过 Marvis 客户端的那台机器上点一次「一键初始化」，之后这台机器就能直接复用。', 'is-bad');
+      } else if (r.need_repo) {
+        setMsg('仓库不存在：先自己在 GitHub 建一个空私有仓库（不勾 README），'
+             + '仓库名填进去再点一次；或勾上「顺手帮我建仓库」并给 token 加 Administration 权限。', 'is-bad');
+      } else {
+        setMsg((r.reason || '初始化失败') + ((r.steps || []).length ? '（' + r.steps.slice(-2).join(' → ') + '）' : ''), 'is-bad');
+      }
+      await refresh();
+    } catch (err) { setMsg(err.message || '初始化失败', 'is-bad'); }
+    finally { btn.disabled = false; }
+  });
+
+  refresh();
+  return box;
 }
 
 export default {
@@ -637,6 +887,7 @@ export default {
         urlBox.innerHTML = '';
         addPanel.querySelector('#login-text').value = '';
         await reload();
+        if (r && r.id) pollQimeiTask(r.id);
       } catch (err) {
         toastError(err);
       } finally {
@@ -655,6 +906,7 @@ export default {
 
     root.appendChild(strip);
     root.appendChild(addPanel);
+    root.appendChild(cloudPanel());
     root.appendChild(head);
     root.appendChild(probeNote);
     root.appendChild(cardsWrap);

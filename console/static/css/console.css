@@ -1982,3 +1982,135 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .genbox { padding: 12px; }
   .gen-hint { width: 100%; }
 }
+
+/* ---------- 云端产指纹：凭证设置卡 ---------- */
+.cloud-set {
+  border: 1px solid var(--rule-soft);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  margin-bottom: 14px;
+}
+.cloud-set-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; cursor: pointer; list-style: none;
+  font-size: 12.5px;
+}
+.cloud-set-head::-webkit-details-marker { display: none; }
+.cloud-set-title { font-weight: 600; color: var(--ink); }
+.cloud-set-state { color: var(--ink-3); font-size: 11.5px; }
+.cloud-set-state[data-ok="1"] { color: var(--teal); }
+.cloud-set-state[data-ok="0"] { color: var(--vermilion); }
+.cloud-set-body { padding: 0 14px 12px; border-top: 1px solid var(--rule-faint); }
+.cloud-set-tip {
+  margin: 10px 0 14px;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  padding-left: 9px;
+  border-left: 2px solid var(--teal-line);
+}
+.cloud-set-row {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 8px;
+  font-size: 12px; color: var(--ink-2);
+}
+.cloud-set-row > span { flex: 0 0 52px; color: var(--ink-3); font-size: 11.5px; }
+.cloud-set-row input {
+  flex: 1 1 auto; min-width: 0;
+  height: 30px; padding: 0 9px;
+  border: 1px solid var(--rule); border-radius: 4px;
+  background: var(--paper); color: var(--ink);
+  font-family: var(--mono); font-size: 11.5px;
+}
+.cloud-set-row input:focus { outline: 2px solid var(--teal); outline-offset: 1px; }
+/* 按钮组：允许换行、不允许压缩，窄屏也不会把按钮挤成竖排 */
+.cloud-set-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 12px;
+}
+.cloud-set-acts .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 6px 12px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.cloud-set-acts .btn-primary { padding: 6px 14px; }
+.cloud-set-msg {
+  flex: 1 0 100%;            /* 独占一行，放按钮下方 */
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+.cloud-set-msg.is-good { color: var(--teal); }
+.cloud-set-msg.is-bad { color: var(--vermilion); }
+.cloud-set-note {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px dashed var(--rule-faint);
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+.cloud-set-check {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin: 10px 0 2px; font-size: 11.5px; line-height: 1.6; color: var(--ink-2);
+}
+.cloud-set-check input { margin-top: 2px; flex: 0 0 auto; }
+
+
+@media (max-width: 560px) {
+  .cloud-set-head { padding: 9px 12px; font-size: 12px; gap: 8px; flex-wrap: wrap; }
+  .cloud-set-state { flex: 1 0 100%; font-size: 11px; margin-top: 2px; }
+  .cloud-set-body { padding: 0 12px 12px; }
+  .cloud-set-row { gap: 8px; }
+  .cloud-set-row > span { flex: 0 0 40px; }
+  .cloud-set-acts { gap: 8px; }
+  .cloud-set-acts .btn { padding: 7px 11px; font-size: 10.5px; letter-spacing: 0.02em; }
+  .cloud-set-check { font-size: 11px; }
+  /* iOS 上 input 小于 16px 会在聚焦时强制放大页面，这里拉到 16px 避免跳动 */
+  .cloud-set-row input { font-size: 16px; height: 34px; }
+}
+
+/* ---------- 设备码授权：大号配对码 ---------- */
+.cloud-dev-code {
+  margin-top: 14px;
+  padding: 14px 12px 12px;
+  border: 1px dashed var(--teal-line);
+  border-radius: 6px;
+  background: var(--teal-soft);
+  text-align: center;
+}
+.cloud-dev-label {
+  font-size: 11px;
+  color: var(--ink-3);
+  letter-spacing: 0.04em;
+}
+.cloud-dev-value {
+  margin: 8px 0 10px;
+  font-family: var(--mono);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.14em;
+  color: var(--teal);
+  user-select: all;
+  -webkit-user-select: all;
+}
+.cloud-dev-link {
+  display: inline-block;
+  font-size: 11px;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+}
+.cloud-dev-link:hover { color: var(--teal); }
+
+@media (max-width: 560px) {
+  .cloud-dev-value { font-size: 26px; letter-spacing: 0.10em; }
+  .cloud-dev-code { padding: 12px 10px 10px; }
+}

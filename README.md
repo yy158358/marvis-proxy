@@ -361,3 +361,67 @@ magpie import "magpie://import?name=Marvis%20Proxy&id=marvis-proxy&chat=http%3A%
 
 MIT，见 [LICENSE](LICENSE)。随包二进制（静态 QEMU、aarch64 glibc）的许可与替代做法见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 使用前请自行确认你所在地区的法律和上游服务的用户协议是否允许；使用本项目产生的一切后果由使用者自负。
+
+---
+
+## 云端换指纹（可选功能）
+
+账号详情页的「指纹」旁边有一个 ⟳ 按钮：点一下（约 27 秒），会在**你自己的** GitHub 仓库上跑一次
+官方 SDK，让服务端签发一枚新的 qimei36，然后自动写回该账号。
+
+### 为什么必须在云端产
+
+- 本地算法生成的 36 位值会被上游风控（`403 / 4100404`）——只有服务端签发过的真值才可用
+- 官方 SDK 只在 Windows 上跑，且它的设备身份与「本机特征」绑定
+- GitHub Actions 每次都是全新 runner = 一台新设备 = 一枚新指纹
+
+### 配置（**用你自己的仓库和 token，与本项目作者无关**）
+
+1. 准备一个私有仓库，里面放 `qimei-probe.yml`（见 `kvm-probe` 仓库的 workflow 作为模板），
+   以及一个 release（放 `beacon_wrapper.dll` / `qimei.dll` / `beacon_napi.node` /
+   `qimei_napi.node` / VC++ 运行库 + `Official.exe`）。
+
+2. 建一个 **fine-grained PAT**（Settings → Developer settings → Fine-grained tokens）：
+
+   ```
+   Repository access : Only select repositories → 你那个仓库
+   Permissions:
+       Actions    = Read and write
+       Contents   = Read-only
+       （其余全部 No access）
+   Expiration : 90 天（到期换一个即可）
+   ```
+
+3. 在 `config.json` 里填：
+
+   ```json
+   {
+     "qimei_gh_repo": "你的用户名/你的仓库",
+     "qimei_gh_token": "github_pat_xxx",
+     "qimei_gh_wf": "qimei-probe.yml",
+     "qimei_gh_stage": "grab3",
+     "qimei_cloud_timeout": 300
+   }
+   ```
+
+   > `qimei_gh_token` 留空且本机 `gh` CLI 已登录时，会走 `gh api`（适合本地开发）。
+
+4. 重启服务，在账号详情页点 ⟳ 即可。
+
+### 特性与限制
+
+| 项 | 说明 |
+|---|---|
+| 耗时 | **平均 27 秒**（最快 14 秒，最慢约 40 秒；按钮会转圈） |
+| 产出段位 | `3000`（Windows 通道；Android 通道官方 SDK 不签发） |
+| 额度 | 用你自己仓库的 Actions 免费额度（私有 2000 分钟/月 ≈ 1300 次） |
+| 有效性 | 产出即为服务端签发的真值，可直接用于 pure 通道出票（探活 200） |
+| 跨天 | 长期有效性未验证，建议定期换 |
+| 失败处理 | 超时/额度用完 → 返回 504，原指纹不变（不会写空） |
+
+### 接口
+
+```http
+POST /admin/accounts/{id}/rotate_qimei      → {"ok":true,"qimei36":"...","source":"cloud"}
+GET  /admin/accounts/{id}/qimei_cloud_status → {"ok":true,"repo":"...","auth":"token|gh-cli"}
+```

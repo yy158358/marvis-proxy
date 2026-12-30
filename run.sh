@@ -184,7 +184,7 @@ case "$1" in
     if wait_up; then
       echo "已启动 pid=$(cat "$PIDFILE")  http://127.0.0.1:$(port)  shim=$MARVIS_SHIM_DIR"
       # 设备指纹的用法提醒：这行是给人看的，不是给解析的
-      _tip="提示：qimei36 可以换设备用，但同一时间只能一台在用；多台同时用会被风控（403 / 4100404）。"
+      _tip="提示：指纹可在账号详情里点 ⟳ 由云端换新（约 30 秒）；同一指纹不要同时挂在多个账号上，多台同时用会被风控（403 / 4100404）。"
       if [ -t 1 ]; then printf '\033[31m%s\033[0m\n' "$_tip"; else echo "$_tip"; fi
     else
       echo "启动失败，最后 20 行日志："

@@ -594,12 +594,26 @@ def account_action(ctx, account_id, action, body=None):
         ctx["store"].x("UPDATE accounts SET qimei36=? WHERE id=?", (q36.lower(), account_id))
         return {"ok": True, "qimei36": q36.lower()}
     if action == "rotate_qimei":
-        # 已下线：恒 503，动作名保留只为给旧客户端/脚本一个明确指引。
-        newq = pool.rotate_qimei36(account_id)
-        if not newq:
-            raise AdminError(503, "设备指纹生成器已移除（脚本生成的值会被上游风控，"
-                                  "仅前 1~2 次可用）：请用「填指纹」直接填入真实设备的 qimei36")
-        return {"ok": True, "qimei36": newq}
+        # 云端产出：触发一次 GitHub Actions，让官方 SDK 在新 runner 上注册一枚新 qimei36。
+        # 本地算法生成的值会被上游风控（403/4100404），只有服务端签发的真值才可用。
+        from cap import qimei_cloud
+        st = qimei_cloud.status(config)
+        if not st.get("ok"):
+            raise AdminError(503, "云端产指纹通道不可用：%s" % (st.get("reason") or "未配置"))
+        q36 = qimei_cloud.mint(config, timeout=int(config.get("qimei_cloud_timeout") or 300),
+                               verbose=False)
+        if not q36:
+            raise AdminError(504, "云端产指纹超时或失败（检查 qimei_gh_repo / qimei_gh_token / "
+                                  "workflow 是否正常）")
+        ctx["store"].x("UPDATE accounts SET qimei36=? WHERE id=?", (q36.lower(), account_id))
+        return {"ok": True, "qimei36": q36.lower(), "source": "cloud"}
+
+    if action == "qimei_task":
+        return {"ok": True, **pool.qimei36_task(account_id)}
+
+    if action == "qimei_cloud_status":
+        from cap import qimei_cloud
+        return {"ok": True, **qimei_cloud.status(config)}
     if action == "note":
         note = str((body or {}).get("note") or "").strip()[:200]
         ctx["store"].x("UPDATE accounts SET note=? WHERE id=?", (note, account_id))
@@ -1497,3 +1511,132 @@ def metrics_text(ctx, window=60):
     out.append("marvis_uptime_seconds %d" % (int(time.time() - started) if started else 0))
     out.append("marvis_usage_window_seconds %d" % int(window))
     return "\n".join(out) + "\n"
+
+
+# ---------------- 云端产指纹：配置与初始化 ----------------
+def _save_config_keys(keys):
+    """把若干键写回 config.json（临时文件 + os.replace，避免写一半弄坏配置）。"""
+    import json as _json
+    import os as _os
+    path = _os.environ.get("MARVIS_CONFIG") or "config.json"
+    if not _os.path.isabs(path):
+        path = _os.path.join(_os.getcwd(), path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = _json.load(f)
+    except Exception:
+        raw = {}
+    raw.update(keys)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        _json.dump(raw, f, ensure_ascii=False, indent=2)
+    _os.replace(tmp, path)
+    return path
+
+
+def qimei_cloud_status(ctx):
+    """本地优先：只看原生库与 token；线上可达性只作参考，不阻塞。
+
+    线上探测需要 Actions:read，而实际出票只用到 Actions:write（dispatch）+ 读日志，
+    所以线上探测 403 并不代表不能用 —— 不当阻塞条件。
+    """
+    from cap import qimei_cloud
+    cfg = ctx["config"]
+    native_dir, missing = qimei_cloud.find_local_native()
+    has_token = bool((cfg.get("qimei_gh_token") or "").strip())
+    repo = (cfg.get("qimei_gh_repo") or "").strip()
+
+    online = {"checked": False, "ok": None, "reason": ""}
+    online_bins = {"checked": False, "present": False, "size": 0, "reason": ""}
+    # 线上有没有可用的 bins-pack.tgz（有就完全不需要本机原生库）
+    if has_token and repo:
+        try:
+            rel = qimei_cloud._api(qimei_cloud._cfg(cfg),
+                                   "/repos/%s/releases/tags/v2-bins" % repo)
+            size = 0
+            for a in rel.get("assets") or []:
+                if a.get("name") == "bins-pack.tgz":
+                    size = int(a.get("size") or 0)
+                    break
+            online_bins = {"checked": True, "present": size > 1024 * 1024,
+                           "size": size, "reason": ""}
+        except Exception as e:
+            online_bins = {"checked": True, "present": False, "size": 0,
+                           "reason": str(e)[:120]}
+
+    # 线上探测（只作参考，不阻塞）
+    try:
+        st = qimei_cloud.status(cfg)
+        online = {"checked": True, "ok": bool(st.get("ok")), "reason": st.get("reason") or ""}
+    except Exception as e:
+        online = {"checked": False, "ok": None, "reason": str(e)[:120]}
+
+    # 能否出票：授权 + 仓库 + （本地有原生库 或 线上已有 bins）
+    has_native = bool(native_dir)
+    has_bins = bool(online_bins.get("present"))
+    ready = has_token and bool(repo) and (has_native or has_bins)
+
+    reason = ""
+    if not has_token:
+        reason = "未授权 GitHub（点「GitHub 设备码授权」，或手工填 token）"
+    elif not repo:
+        reason = "未填仓库（用户名/仓库名）"
+    elif not has_native and not has_bins:
+        reason = "本地没有原生库，线上 release 里也没有 bins-pack.tgz —— 装一次 Marvis 客户端后点「一键初始化」即可"
+
+    return {
+        "ok": ready,
+        "ready": ready,
+        "reason": reason,
+        "native_dir": native_dir,
+        "has_native": has_native,
+        "missing_native": missing,
+        "bins_source": "local" if has_native else ("online" if has_bins else "none"),
+        "online_bins": online_bins,
+        "repo": repo,
+        "repo_input": repo,
+        "has_token": has_token,
+        "workflow": cfg.get("qimei_gh_wf") or "qimei-fast.yml",
+        "online": online,
+    }
+
+
+def qimei_cloud_save(ctx, body):
+    """保存 repo / token（token 只在服务端落盘，前端不回读明文）。"""
+    body = body or {}
+    repo = str(body.get("repo") or "").strip()
+    token = str(body.get("token") or "").strip()
+    keys = {}
+    if repo:
+        if "/" not in repo:
+            raise AdminError(400, "仓库要写成「用户名/仓库名」")
+        keys["qimei_gh_repo"] = repo
+    if token:
+        keys["qimei_gh_token"] = token
+    if not keys:
+        raise AdminError(400, "repo 和 token 至少填一个")
+    path = _save_config_keys(keys)
+    ctx["config"].update(keys)
+    return {"ok": True, "saved": list(keys.keys()), "config": path}
+
+
+def qimei_cloud_init(ctx, body):
+    """一键初始化：建私有仓库 + 提交 workflow + 建 release + 上传 bins。"""
+    from cap import qimei_cloud
+    body = body or {}
+    repo_name = str(body.get("repo_name") or "runtime-bins").strip()
+    token = str(body.get("token") or "").strip() or (ctx["config"].get("qimei_gh_token") or "").strip()
+    if not token:
+        raise AdminError(400, "一键初始化必须提供 PAT（gh CLI 登录态权限不够建仓库）")
+    cfg = dict(ctx["config"])
+    cfg["qimei_gh_token"] = token
+    create_repo = bool(body.get("create_repo"))
+    res = qimei_cloud.setup(cfg, repo_name=repo_name, verbose=True, create_repo=create_repo)
+    if res.get("ok"):
+        owner_repo = res.get("repo") or ""
+        keys = {"qimei_gh_repo": owner_repo, "qimei_gh_token": token,
+                "qimei_gh_wf": "qimei-fast.yml", "qimei_gh_stage": "grab3"}
+        _save_config_keys(keys)
+        ctx["config"].update(keys)
+    return res
+

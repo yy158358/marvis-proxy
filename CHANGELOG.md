@@ -4,7 +4,6 @@
 
 - 新增 `official` 出票通道：`cap/uskey_official.py` + 自写极简宿主 `tools/official_runtime/Official.exe`（6.5 KB，`FileVersion=1.60.3800.108`），按官方序列 `beacon_init → set_common_params → set_login_identity → get_uskey` 现算票。首次出票约 85 ms，稳态约 0.27 ms/票。
 - 官方原生二进制（`beacon_napi.node` / `qimei.dll` / `qimei_napi.node` / VC++ 运行库）**不随仓库分发**，首次出票时自动从本机已安装的官方客户端复制到 `tools/official_runtime/win32-native/`（已在 .gitignore）。缺 VC 运行库会出票失败，随附后可恢复。
-- **开放纯 Python 出票通道（`pure`）**：零 DLL、零 .so、零 node，只用标准库。Windows 上作为 `official` 的兜底（`auto` = `official` → `pure`），也可把 `uskey_backend` 设成 `pure` 强制使用；票内只填 qimei36 真值，机型 / tail16 / token15 零占位（实测上游只认 qimei36）。
 - 移除 `ctypes`（`beacon_wrapper.dll`）与 `node`（`beacon_napi.node` + node.exe）两条 Windows 通道：实测对生成器指纹均 403，且 node 通道在此类机器上恒不可用。
 - `auto` 顺序按平台分：Windows = `official` → `pure`；POSIX = `local` → `qemu` → `phone` → `official` → `pure`。实测 official 不可用时会自动退到 pure（三账号探活仍 200）。
 - **票内 qimei 是硬门槛**：解码 official 的 504 票证实票内两处 qimei 恒为 `config.marvis_qimei36`（与传入的 `A153`/`q36` 无关）；pure 通道票内嵌账号指纹必 403，票内真值 + 头部账号指纹才 200，请求头的一致性上游不校验。
