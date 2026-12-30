@@ -158,23 +158,23 @@
     },
     {
       "assets": 53,
-      "checksums": 232,
+      "checksums": 231,
       "date": "2026-12-30",
       "forks": 5,
       "open_issues": 0,
-      "packages": 1316,
+      "packages": 1315,
       "stars": 22,
-      "total": 1548
+      "total": 1546
     }
   ],
   "latest": {
     "assets": 53,
-    "checksums": 232,
+    "checksums": 231,
     "forks": 5,
     "open_issues": 0,
-    "packages": 1316,
+    "packages": 1315,
     "stars": 22,
-    "total": 1548,
+    "total": 1546,
     "versions": {
       "v0.2.0": {
         "assets": {
@@ -244,13 +244,13 @@
       },
       "v0.3.5": {
         "assets": {
-          "SHA256SUMS": 12,
+          "SHA256SUMS": 11,
           "marvis-proxy-0.3.5.tar.gz": 35,
           "marvis-proxy-0.3.5.zip": 35
         },
-        "checksums": 12,
+        "checksums": 11,
         "packages": 70,
-        "total": 82
+        "total": 81
       },
       "v0.3.6": {
         "assets": {
@@ -305,64 +305,64 @@
       "v0.4.1": {
         "assets": {
           "SHA256SUMS": 29,
-          "marvis-proxy-0.4.1.tar.gz": 60,
-          "marvis-proxy-0.4.1.zip": 32
+          "marvis-proxy-0.4.1.tar.gz": 59,
+          "marvis-proxy-0.4.1.zip": 31
         },
         "checksums": 29,
-        "packages": 92,
-        "total": 121
+        "packages": 90,
+        "total": 119
       },
       "v0.4.2": {
         "assets": {
           "SHA256SUMS": 9,
-          "marvis-proxy-0.4.2.tar.gz": 24,
-          "marvis-proxy-0.4.2.zip": 25
+          "marvis-proxy-0.4.2.tar.gz": 23,
+          "marvis-proxy-0.4.2.zip": 24
         },
         "checksums": 9,
-        "packages": 49,
-        "total": 58
+        "packages": 47,
+        "total": 56
       },
       "v0.4.3": {
         "assets": {
           "SHA256SUMS": 24,
-          "marvis-proxy-0.4.3.tar.gz": 31,
-          "marvis-proxy-0.4.3.zip": 50
+          "marvis-proxy-0.4.3.tar.gz": 30,
+          "marvis-proxy-0.4.3.zip": 49
         },
         "checksums": 24,
-        "packages": 81,
-        "total": 105
+        "packages": 79,
+        "total": 103
       },
       "v0.4.4": {
         "assets": {
           "SHA256SUMS": 76,
-          "marvis-proxy-0.4.4.tar.gz": 114,
-          "marvis-proxy-0.4.4.zip": 153
+          "marvis-proxy-0.4.4.tar.gz": 113,
+          "marvis-proxy-0.4.4.zip": 152
         },
         "checksums": 76,
-        "packages": 267,
-        "total": 343
+        "packages": 265,
+        "total": 341
       },
       "v0.4.5": {
         "assets": {
           "SHA256SUMS": 12,
-          "marvis-proxy-0.4.5.tar.gz": 39,
-          "marvis-proxy-0.4.5.zip": 17
+          "marvis-proxy-0.4.5.tar.gz": 38,
+          "marvis-proxy-0.4.5.zip": 16
         },
         "checksums": 12,
-        "packages": 56,
-        "total": 68
+        "packages": 54,
+        "total": 66
       },
       "v0.4.6": {
         "assets": {
           "SHA256SUMS": 1,
-          "marvis-proxy-0.4.6.tar.gz": 1,
-          "marvis-proxy-0.4.6.zip": 1
+          "marvis-proxy-0.4.6.tar.gz": 5,
+          "marvis-proxy-0.4.6.zip": 6
         },
         "checksums": 1,
-        "packages": 2,
-        "total": 3
+        "packages": 11,
+        "total": 12
       }
     }
   },
-  "updated": "2026-12-30T08:00:24Z"
+  "updated": "2026-12-30T04:47:47Z"
 }

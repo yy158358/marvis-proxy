@@ -2114,3 +2114,73 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .cloud-dev-value { font-size: 26px; letter-spacing: 0.10em; }
   .cloud-dev-code { padding: 12px 10px 10px; }
 }
+
+/* ---------- 指纹行：值 + 两个操作按钮 ----------
+   三个 class 一组：.acc-q36-full（值）/ .acc-q36-acts（按钮组）/ .acc-q36-cloud（云端换）
+   曾经因一次合并整体丢失，导致 ⟳ 退化成浏览器默认按钮（白底灰框）。 */
+.acc-kv .v:has(.acc-q36-full) {
+  word-break: break-word;
+}
+.acc-q36-full {
+  display: inline;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+.acc-q36-acts {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 12px;
+}
+
+/* 两个按钮同尺寸同结构：20px 方块 + 12px 图标，一个纸底一个青绿底，
+   视觉重量一致才不会显得一高一低 */
+.acc-q36-acts .acc-q36-edit,
+.acc-q36-acts .acc-q36-cloud {
+  box-sizing: border-box;
+  width: 20px; height: 20px;
+  margin-left: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 4px;
+  border: 1px solid transparent;
+}
+.acc-q36-acts .acc-q36-edit {
+  background: var(--paper-sunken);
+  border-color: var(--rule-soft);
+  color: var(--ink-2);
+}
+.acc-q36-acts .acc-q36-edit:hover {
+  background: var(--paper-deep);
+  border-color: var(--rule);
+  color: var(--ink);
+}
+/* 云端换指纹：青绿实底 + 白图标，和「切到此号」的红底按钮同一套语言 */
+.acc-q36-acts .acc-q36-cloud {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: var(--paper-raised);
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+.acc-q36-acts .acc-q36-cloud:hover {
+  background: #0E5458;
+  border-color: #0E5458;
+}
+.acc-q36-acts .acc-q36-cloud:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
+}
+.acc-q36-acts .acc-q36-cloud[disabled] { opacity: .6; cursor: default; }
+.acc-q36-acts .acc-q36-cloud.is-busy svg { animation: acc-cloud-spin 1s linear infinite; }
+@keyframes acc-cloud-spin { to { transform: rotate(360deg); } }
+.acc-q36-acts .acc-q36-edit svg,
+.acc-q36-acts .acc-q36-cloud svg { width: 12px; height: 12px; }
+
+@media (max-width: 560px) {
+  .acc-q36-acts { gap: 10px; margin-left: 8px; }
+  .acc-q36-acts .acc-q36-edit,
+  .acc-q36-acts .acc-q36-cloud { width: 18px; height: 18px; }
+  .acc-q36-acts .acc-q36-edit svg,
+  .acc-q36-acts .acc-q36-cloud svg { width: 11px; height: 11px; }
+  .acc-q36-full { font-size: 10.5px; }
+}
