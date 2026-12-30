@@ -2138,10 +2138,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .acc-q36-acts .acc-q36-edit,
 .acc-q36-acts .acc-q36-cloud {
   box-sizing: border-box;
-  width: 20px; height: 20px;
+  width: 24px; height: 24px;
   margin-left: 0;
   display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 4px;
+  border-radius: 5px;
   border: 1px solid transparent;
 }
 .acc-q36-acts .acc-q36-edit {
@@ -2154,7 +2154,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border-color: var(--rule);
   color: var(--ink);
 }
-/* 云端换指纹：青绿实底 + 白图标，和「切到此号」的红底按钮同一套语言 */
+/* 云端换指纹：青绿实底 + 白图标，和「切到此号」的红底按钮同一套语言
+   图标描边 2.2 是因为 19px 下 1.6 会显得发灰 */
 .acc-q36-acts .acc-q36-cloud {
   background: var(--teal);
   border-color: var(--teal);
@@ -2174,13 +2175,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .acc-q36-acts .acc-q36-cloud.is-busy svg { animation: acc-cloud-spin 1s linear infinite; }
 @keyframes acc-cloud-spin { to { transform: rotate(360deg); } }
 .acc-q36-acts .acc-q36-edit svg,
-.acc-q36-acts .acc-q36-cloud svg { width: 12px; height: 12px; }
+.acc-q36-acts .acc-q36-cloud svg { width: 16px; height: 16px; }
 
 @media (max-width: 560px) {
-  .acc-q36-acts { gap: 10px; margin-left: 8px; }
+  .acc-q36-acts { gap: 12px; margin-left: 10px; }
   .acc-q36-acts .acc-q36-edit,
-  .acc-q36-acts .acc-q36-cloud { width: 18px; height: 18px; }
+  .acc-q36-acts .acc-q36-cloud { width: 22px; height: 22px; }
   .acc-q36-acts .acc-q36-edit svg,
-  .acc-q36-acts .acc-q36-cloud svg { width: 11px; height: 11px; }
+  .acc-q36-acts .acc-q36-cloud svg { width: 15px; height: 15px; }
   .acc-q36-full { font-size: 10.5px; }
 }
