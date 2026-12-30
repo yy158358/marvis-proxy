@@ -122,3 +122,7 @@ tools/extract_marvis_dll.py
 tools/parse_capture.py
 tools/qimei_sign_func_disasm.txt
 tools/qimei_android_natives.txt
+
+# 本地技术笔记（含大量实测细节，不随仓库分发）
+docs/*实践笔记*.md
+docs/qimei36-*.md
