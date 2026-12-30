@@ -432,8 +432,30 @@ def _decide_budget(config, models, slot, messages, body, kw):
     return target, (target != cur), why
 
 
+def _is_empty_choice(obj):
+    """上游「正常结束」但既没正文也没工具调用 —— 客户端会报「未返回正文或工具调用」。
+
+    注意只看 content / tool_calls：reasoning_content 有内容也算空，
+    因为客户端拿到纯 reasoning 同样会报错。
+    """
+    ch = (obj.get("choices") or [{}])[0]
+    msg = ch.get("message") or {}
+    if (msg.get("content") or "").strip():
+        return False
+    if msg.get("tool_calls"):
+        return False
+    return True
+
+
 def _should_retry(ctx, raw, hdrs, cur_budget):
-    """L3 兜底：正文被 reasoning 吃光时，按实测推理量重算预算。"""
+    """L3 兜底：两种情况重试一次。
+
+    A) 正文被 reasoning 吃光（finish_reason == length，正文 <8 字但有 reasoning）
+       → 按实测推理量重算预算。这是老逻辑。
+    B) 上游「正常结束」但正文和工具调用都为空（finish_reason 是 stop 或无）
+       → 客户端会直接报「模型结束响应时未返回正文或工具调用，请重试」。
+         实测多半是上游偶发（同一问题重发就有内容），给一次机会即可。
+    """
     text = (raw or b"").decode("utf-8", "replace")
     try:
         obj = aggregate_sse(text) if chat_cap.is_sse(hdrs, raw or b"") else json.loads(text)
@@ -441,6 +463,18 @@ def _should_retry(ctx, raw, hdrs, cur_budget):
         return False, 0
     ch = (obj.get("choices") or [{}])[0]
     msg = ch.get("message") or {}
+
+    # ---- B) 空响应：正常结束但什么都没有 ----
+    if _is_empty_choice(obj):
+        if ch.get("finish_reason") == "length":
+            pass                      # 走下面的 A 分支（被 reasoning 吃光）
+        else:
+            # 不改 max_tokens，原样重发一次；用负数哨兵告诉调用方「这是空响应重试」
+            if int(cur_budget or 0) < 0:
+                return False, 0       # 已经为这个原因重试过了，别再循环
+            return True, -1
+
+    # ---- A) 老逻辑：reasoning 吃光正文 ----
     if ch.get("finish_reason") != "length":
         return False, 0
     if len(msg.get("content") or "") >= 8:
@@ -744,9 +778,21 @@ def chat(ctx, body, client_key):
             if not want_stream and retried is None:
                 need, new_budget = _should_retry(ctx, raw, hdrs, kw.get("max_tokens"))
                 if need:
-                    retried = {"budget_from": kw.get("max_tokens"), "budget_to": new_budget}
-                    kw["max_tokens"] = new_budget
+                    if new_budget < 0:
+                        # 空响应重试：不改预算，原样重发一次；用负哨兵避免无限循环
+                        retried = {"budget_from": kw.get("max_tokens"), "budget_to": None,
+                                   "reason": "empty_completion"}
+                        kw["max_tokens"] = -1
+                    else:
+                        retried = {"budget_from": kw.get("max_tokens"), "budget_to": new_budget,
+                                   "reason": "reasoning_ate_content"}
+                        kw["max_tokens"] = new_budget
                     payload = chat_cap.body(slot, messages, want_stream, **kw)
+                    sys.stderr.write("[retry] 上游响应为空（finish=%s），重发一次%s\n"
+                                     % ((json.loads(raw or b"{}").get("choices") or [{}])[0].get("finish_reason")
+                                        if raw and not chat_cap.is_sse(hdrs, raw) else "?",
+                                        "" if new_budget > 0 else "（预算不变）"))
+                    sys.stderr.flush()
                     continue
             _rel()
             if grd_level > 0:
@@ -890,6 +936,7 @@ def stream_chunks(ctx, name, slot, acc, resp, client_key="", t0=None):
     reason_chars = 0
     usage_latest = None
     saw_finish = False
+    saw_tool_calls = False
     stream_status = 0
     upstream_done = False
     live.begin(rid, name, acc["id"])    # 实时输出速度：在途登记
@@ -920,6 +967,8 @@ def stream_chunks(ctx, name, slot, acc, resp, client_key="", t0=None):
                     chars += len(d["content"])
                 if d.get("reasoning_content"):
                     reason_chars += len(d["reasoning_content"])
+                if d.get("tool_calls"):
+                    saw_tool_calls = True
                 if d.get("content") or d.get("reasoning_content"):
                     if first_ms is None:
                         first_ms = int((now() - t0) * 1000)
@@ -943,6 +992,20 @@ def stream_chunks(ctx, name, slot, acc, resp, client_key="", t0=None):
                 except Exception:
                     pass
                 return
+        # 上游「正常结束」但整条流里既没正文也没工具调用 —— 客户端会直接报
+        # 「模型结束响应时未返回正文或工具调用，请重试」。这里不能当成功返回：
+        # 记 502 并推一个 error 事件，让客户端看到明确原因，也避免污染用量统计。
+        if chars == 0 and reason_chars == 0 and not saw_tool_calls:
+            stream_status = 502
+            try:
+                ctx["pool"].on_server_error(acc["id"])
+            except Exception:
+                pass
+            err = {"error": {"message": "上游返回空响应（既无正文也无工具调用），请重试",
+                             "type": "upstream_error", "code": "empty_completion"}}
+            yield "data: " + json.dumps(err, ensure_ascii=False) + "\n\n"
+            yield "data: [DONE]\n\n"
+            return
         stream_status = 200
         ctx["pool"].on_success(acc["id"])
         yield "data: [DONE]\n\n"
