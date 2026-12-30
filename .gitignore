@@ -123,6 +123,7 @@ tools/parse_capture.py
 tools/qimei_sign_func_disasm.txt
 tools/qimei_android_natives.txt
 
-# 本地技术笔记（含大量实测细节，不随仓库分发）
+# 本地技术笔记 / 交接文档（含大量实测细节与内部状态，不随仓库分发）
 docs/*实践笔记*.md
+docs/*交接*.md
 docs/qimei36-*.md
