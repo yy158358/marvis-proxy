@@ -123,6 +123,8 @@ curl http://127.0.0.1:8088/v1/images/generations \
 
 点 ⟳ → 触发一次 CI → 服务端签发新真值 → 自动写回 → 探活可验证 200。
 
+**这个仓库完全是你自己的** —— 项目不预置任何人的仓库地址，`config.example.json` 里 `qimei_gh_repo` 是空字符串，必须自己填。
+
 ### 三种 GitHub 授权方式
 
 | 方式 | 用户操作 | 需要 secret | 适合 |
@@ -135,17 +137,33 @@ curl http://127.0.0.1:8088/v1/images/generations \
 
 > 注册 OAuth App：`Application name` 随便填，Callback 填 `http://localhost:8088/admin/github/callback`，**务必勾 `Enable Device Flow`**，复制 `Client ID` 填进配置。设备码不读回调地址，用户改端口/改地址都不影响。
 
-### 一键初始化做四件事
+### 仓库里最终要有两个东西
+
+一键初始化会**自动**建好，不需要手动准备。如果你想知道它到底往仓库里放了什么：
+
+| 位置 | 内容 | 作用 |
+|---|---|---|
+| `.github/workflows/qimei-fast.yml` | 一个 `workflow_dispatch` 的单 job（Windows runner） | 收到触发就在全新 runner 上跑官方 SDK，读出 qimei36 打到日志 |
+| `Releases → tag v2-bins → bins-pack.tgz` | 约 5 MB 的 tar，里面是 5 个原生库 + `grab.py` | CI 运行时下载解压，`grab.py` 负责调 SDK 并输出 `Q36_RESULT=` |
+
+**bins-pack.tgz 里具体是哪 5 个文件：**
 
 ```
-① 确认仓库存在（默认 <你>/runtime-bins，可自定义）
-② 提交 .github/workflows/qimei-fast.yml
-③ 建 release（tag v2-bins）
-④ 打包本机原生库 + grab.py → 上传 bins-pack.tgz（约 5 MB）
-   · 已有 bins → 跳过复用（换设备不用重传）
+beacon_wrapper.dll    qimei.dll    beacon_napi.node
+qimei_napi.node       beacon_sdk.dll
 ```
 
-**原生库来源**：本机已装的 Marvis 客户端（`C:\Program Files\Tencent\Marvis\Application\<ver>\win32-native`），或 `MARVIS_OFFICIAL_NATIVE` 指向的目录。
+它们从**本机已装的 Marvis 客户端**复制：`C:\Program Files\Tencent\Marvis\Application\<ver>\win32-native`，或 `MARVIS_OFFICIAL_NATIVE` 指向的目录。
+
+**所以准备条件是：**
+
+```
+① 一个空的私有仓库（默认名 runtime-bins，可自定义；建议不要勾 README）
+② 一台装过 Marvis 客户端的 Windows 机器 —— 用来提供那 5 个原生库
+③ 一个能读写该仓库的 GitHub 授权（设备码授权即可，不需要建 PAT）
+```
+
+**换机器时**：只要仓库里已经有 `bins-pack.tgz`，新机器**不需要**再装 Marvis 客户端 —— 点「检查仓库」看到「已有原生库 5.0 MB」，直接就能用。
 
 ### 加号时的分配规则
 
