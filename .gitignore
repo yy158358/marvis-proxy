@@ -89,7 +89,6 @@ config.*.bak*
 
 # 逆向产物 / 抓包 / 本机统计（非运行必需，避免体积与冗余）
 artifacts/
-stats/history.json
 *.pyc
 *.bak-*
 
