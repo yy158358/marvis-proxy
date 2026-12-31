@@ -24,17 +24,6 @@
 ![每日累计下载](https://quickchart.io/chart?c=%7B%22type%22%3A%22line%22%2C%22data%22%3A%7B%22labels%22%3A%5B%2212-12%22%2C%2212-13%22%2C%2212-14%22%2C%2212-15%22%2C%2212-16%22%2C%2212-17%22%2C%2212-18%22%2C%2212-19%22%2C%2212-20%22%2C%2212-21%22%2C%2212-22%22%2C%2212-23%22%2C%2212-24%22%2C%2212-25%22%2C%2212-26%22%2C%2212-27%22%2C%2212-28%22%2C%2212-29%22%2C%2212-30%22%5D%2C%22datasets%22%3A%5B%7B%22label%22%3A%22%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD%22%2C%22data%22%3A%5B626%2C661%2C728%2C746%2C824%2C870%2C973%2C1014%2C1055%2C1069%2C1103%2C1158%2C1203%2C1234%2C1282%2C1318%2C1330%2C1366%2C1546%5D%2C%22borderColor%22%3A%22%231f6feb%22%2C%22backgroundColor%22%3A%22rgba%2831%2C111%2C235%2C0.12%29%22%2C%22fill%22%3Atrue%2C%22tension%22%3A0.3%2C%22borderWidth%22%3A2%2C%22pointRadius%22%3A2%7D%5D%7D%2C%22options%22%3A%7B%22legend%22%3A%7B%22display%22%3Afalse%7D%2C%22plugins%22%3A%7B%22datalabels%22%3A%7B%22display%22%3Afalse%7D%7D%2C%22scales%22%3A%7B%22yAxes%22%3A%5B%7B%22ticks%22%3A%7B%22beginAtZero%22%3Afalse%7D%7D%5D%7D%7D%7D&w=760&h=280&bkg=white&f=png)
 <!-- stats-chart:end -->
 
-## 界面
-
-<p align="center"><img src="docs/screenshots/overview.png" width="880" alt="控制台概览"></p>
-
-<table>
-<tr>
-<td><img src="docs/screenshots/accounts.png" width="430" alt="账号池"></td>
-<td><img src="docs/screenshots/usage.png" width="430" alt="用量统计"></td>
-</tr>
-</table>
-
 ## 快速开始
 
 1. **下载**：去 [Releases](https://github.com/yy158358/marvis-proxy/releases) 下对应平台的包——Windows 用 `zip`，Linux / Termux / Docker 用 `tar.gz`，解压。
