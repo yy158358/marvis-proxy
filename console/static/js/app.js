@@ -157,6 +157,23 @@ function initToken() {
   });
 }
 
+/* ---------------- 更新提醒 ---------------- */
+
+async function checkUpdate() {
+  try {
+    const r = await api.get('/admin/update');
+    if (!r || !r.ok || !r.has_update || !r.latest) return;
+    const el = document.getElementById('update-link');
+    if (!el) return;
+    el.textContent = `发现新版本 ${r.latest}`;
+    el.href = r.url || '#';
+    el.title = `当前 ${r.current}，最新 ${r.latest}`
+      + (r.published_at ? ` · ${String(r.published_at).slice(0, 10)}` : '')
+      + ' —— 点开看更新说明';
+    el.hidden = false;
+  } catch (_) { /* 连不上 GitHub / 没开更新检查：静默 */ }
+}
+
 /* ---------------- 启动 ---------------- */
 
 function boot() {
@@ -172,6 +189,7 @@ function boot() {
   window.addEventListener('hashchange', renderRoute);
 
   renderRoute();
+  checkUpdate();
 }
 
 boot();

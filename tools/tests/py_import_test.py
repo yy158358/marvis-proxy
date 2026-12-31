@@ -17,7 +17,7 @@ os.chdir(ROOT)
 MODULES = [
     "cap.uskey", "cap.uskey_official", "cap.uskey_pure", "cap.uskey_local",
     "cap.uskey_qemu", "cap.device", "cap.chat", "cap.autoconfig",
-    "cap.qimei_cloud", "cap.github_device", "cap.github_oauth",
+    "cap.qimei_cloud", "cap.github_device", "cap.github_oauth", "cap.ghnet",
     "core.pool", "core.store", "core.risk", "core.cfgpath",
     "api.admin", "api.openai", "api.keys",
 ]

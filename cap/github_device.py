@@ -15,6 +15,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from cap import ghnet
+
 DEVICE_CODE_URL = "https://github.com/login/device/code"
 TOKEN_URL = "https://github.com/login/oauth/access_token"
 SCOPES = "repo workflow"
@@ -44,12 +46,13 @@ def status(config=None):
             "reason": "" if ok else "未配置 github_oauth_client_id（Device Flow 不需要 client_secret）"}
 
 
-def _post(url, fields, timeout=60):
+def _post(url, fields, timeout=60, config=None):
     body = urllib.parse.urlencode(fields).encode()
     req = urllib.request.Request(url, data=body, method="POST")
     req.add_header("Accept", "application/json")
     req.add_header("Content-Type", "application/x-www-form-urlencoded")
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    # 走 ghnet：config.github_proxy / HTTPS_PROXY 配了代理就用代理（直连 github 常 10060/10054）
+    with ghnet.urlopen(req, timeout=timeout, config=config) as r:
         return json.loads(r.read().decode() or "{}")
 
 
@@ -59,9 +62,11 @@ def start(config=None):
     if not cfg["client_id"]:
         return {"ok": False, "reason": "未配置 github_oauth_client_id"}
     try:
-        d = _post(DEVICE_CODE_URL, {"client_id": cfg["client_id"], "scope": cfg["scope"]}, timeout=60)
+        d = _post(DEVICE_CODE_URL, {"client_id": cfg["client_id"], "scope": cfg["scope"]},
+                  timeout=60, config=config)
     except Exception as e:
-        return {"ok": False, "reason": "申请设备码失败：%s" % str(e)[:160]}
+        msg = str(e)
+        return {"ok": False, "reason": "申请设备码失败：%s%s" % (msg[:160], ghnet.net_hint(msg))}
     if d.get("error"):
         return {"ok": False, "reason": "GitHub 返回：%s（OAuth App 里要勾选 Enable Device Flow）"
                 % (d.get("error_description") or d.get("error"))}
@@ -99,9 +104,10 @@ def poll(config=None, sid=""):
     if s.get("client_secret"):
         fields["client_secret"] = s["client_secret"]
     try:
-        d = _post(TOKEN_URL, fields)
+        d = _post(TOKEN_URL, fields, config=config)
     except Exception as e:
-        return {"ok": False, "state": "pending", "reason": "轮询失败：%s" % str(e)[:120]}
+        return {"ok": False, "state": "pending", "reason": "轮询失败：%s%s"
+                % (str(e)[:120], ghnet.net_hint(str(e)))}
 
     err = d.get("error")
     if err == "authorization_pending":
@@ -130,7 +136,7 @@ def poll(config=None, sid=""):
     try:
         req = urllib.request.Request("https://api.github.com/user")
         req.add_header("Authorization", "Bearer " + tok)
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with ghnet.urlopen(req, timeout=20, config=config) as r:
             login = (json.loads(r.read().decode()) or {}).get("login") or ""
     except Exception:
         pass

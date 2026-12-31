@@ -1835,3 +1835,90 @@ def qimei_cloud_init(ctx, body):
         ctx["config"].update(keys)
     return res
 
+
+
+# ---------------- 版本更新提醒 ----------------
+
+UPDATE_REPO = "yy158358/marvis-proxy"
+_UPDATE_LOCK = threading.Lock()
+_UPDATE_TTL = 6 * 3600          # 成功结果缓存 6 小时
+_UPDATE_FAIL_TTL = 30 * 60      # 失败后 30 分钟内不再打 GitHub
+
+
+def _ver_key(v):
+    """'v0.4.10' → (0, 4, 10)；取不到数字就是 (0,)。"""
+    import re
+    nums = [int(x) for x in re.findall(r"\d+", str(v or ""))][:4]
+    return tuple(nums) if nums else (0,)
+
+
+def _update_cache_path(ctx):
+    d = ctx.get("data_dir") or os.path.join(ROOT, "data")
+    return os.path.join(d, "update_check.json")
+
+
+def update_info(ctx):
+    """有没有新版：读 GitHub 最新 release（releases/latest）跟 VERSION 比。
+
+    返回 {ok, current, latest, has_update, url, published_at, checked_at, error}。
+    结果存 data/update_check.json：成功缓存 6 小时，失败 30 分钟内不重试。
+    连不上 GitHub 不抛错（ok:false + error），前端静默不显示。
+    """
+    current = VERSION
+    path = _update_cache_path(ctx)
+    cache = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            cache = json.load(f)
+        if not isinstance(cache, dict):
+            cache = {}
+    except Exception:
+        cache = {}
+    now_ts = time.time()
+
+    def _resp(ok, error="", stale=False):
+        latest = str(cache.get("latest") or "")
+        has = bool(latest) and _ver_key(latest) > _ver_key(current)
+        return {"ok": bool(ok), "current": current, "latest": latest,
+                "has_update": has, "stale": bool(stale),
+                "url": str(cache.get("url") or ""),
+                "published_at": str(cache.get("published_at") or ""),
+                "checked_at": int(cache.get("at") or 0), "error": error}
+
+    if cache and now_ts - float(cache.get("at") or 0) < _UPDATE_TTL:
+        return _resp(True)
+
+    if now_ts - float(cache.get("fail_at") or 0) < _UPDATE_FAIL_TTL:
+        # 刚失败过：不再打 GitHub，先把缓存里的旧结果（如果有）给前端
+        return _resp(bool(cache.get("latest")), "上次检查更新失败：%s" % (cache.get("err") or "网络不通"), True)
+
+    with _UPDATE_LOCK:
+        try:
+            import urllib.request
+            from cap import ghnet
+            url = "https://api.github.com/repos/%s/releases/latest" % UPDATE_REPO
+            req = urllib.request.Request(url)
+            req.add_header("Accept", "application/vnd.github+json")
+            req.add_header("User-Agent", "marvis-proxy/%s" % current)
+            with ghnet.urlopen(req, timeout=6, config=ctx.get("config") or {}) as r:
+                d = json.loads(r.read().decode("utf-8") or "{}")
+            cache.update({"at": now_ts, "fail_at": 0.0, "err": "",
+                          "latest": str(d.get("tag_name") or ""),
+                          "url": str(d.get("html_url") or ""),
+                          "published_at": str(d.get("published_at") or ""),
+                          "name": str(d.get("name") or "")})
+            try:
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(cache, f, ensure_ascii=False)
+            except Exception:
+                pass
+            return _resp(True)
+        except Exception as e:
+            cache["fail_at"] = now_ts
+            cache["err"] = str(e)[:120]
+            try:
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(cache, f, ensure_ascii=False)
+            except Exception:
+                pass
+            return _resp(bool(cache.get("latest")), "检查更新失败：%s" % cache["err"], True)

@@ -80,6 +80,7 @@
   "github_oauth_client_secret": "",
   "github_oauth_redirect": "http://localhost:8088/admin/github/callback",
   "github_oauth_scope": "repo workflow",
+  "github_proxy": "",
   "auto_qimei36_cloud": true,
   "risk_rotate_channel": true,
   "qimei_trace_auto": true,

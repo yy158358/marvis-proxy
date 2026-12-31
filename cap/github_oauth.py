@@ -15,6 +15,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from cap import ghnet
+
 AUTHORIZE = "https://github.com/login/oauth/authorize"
 TOKEN_URL = "https://github.com/login/oauth/access_token"
 SCOPES = "repo workflow"
@@ -95,10 +97,11 @@ def finish(config=None, code="", state=""):
     req = urllib.request.Request(TOKEN_URL, data=body, method="POST")
     req.add_header("Accept", "application/json")
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with ghnet.urlopen(req, timeout=30, config=config) as r:
             data = json.loads(r.read().decode())
     except Exception as e:
-        return {"ok": False, "reason": "换取 token 失败：%s" % str(e)[:160]}
+        msg = str(e)
+        return {"ok": False, "reason": "换取 token 失败：%s%s" % (msg[:160], ghnet.net_hint(msg))}
     if data.get("error"):
         return {"ok": False, "reason": "GitHub 返回错误：%s (%s)"
                 % (data.get("error_description") or data.get("error"), data.get("error_uri") or "")}
@@ -111,7 +114,7 @@ def finish(config=None, code="", state=""):
     try:
         ureq = urllib.request.Request("https://api.github.com/user")
         ureq.add_header("Authorization", "Bearer " + tok)
-        with urllib.request.urlopen(ureq, timeout=20) as r:
+        with ghnet.urlopen(ureq, timeout=20, config=config) as r:
             login = (json.loads(r.read().decode()) or {}).get("login") or ""
     except Exception:
         pass

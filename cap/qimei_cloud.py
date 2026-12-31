@@ -24,6 +24,8 @@ import time
 import zipfile
 import io
 
+from cap import ghnet
+
 Q36_RE = re.compile(r'[0-9a-f]{24}[13]0[0-9a-f]{2}[0-9a-f]{8}')
 
 DEFAULT_REPO = ""                        # 必须由部署者填自己的仓库，不预置任何人的
@@ -38,6 +40,8 @@ def _cfg(config=None):
         "token": (c.get("qimei_gh_token") or os.environ.get("QIMEI_GH_TOKEN") or "").strip(),
         "wf": (c.get("qimei_gh_wf") or os.environ.get("QIMEI_GH_WF") or DEFAULT_WF).strip(),
         "stage": (c.get("qimei_gh_stage") or os.environ.get("QIMEI_GH_STAGE") or DEFAULT_STAGE).strip(),
+        # GitHub 出站代理（国内直连 github.com 常 10060/10054）；也可以走 HTTPS_PROXY 环境变量
+        "proxy": (c.get("github_proxy") or "").strip(),
     }
 
 
@@ -51,7 +55,7 @@ def _api(cfg, path, method="GET", body=None, raw=False):
         req.add_header("Authorization", "Bearer " + cfg["token"])
         req.add_header("Accept", "application/vnd.github+json")
         req.add_header("Content-Type", "application/json")
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with ghnet.urlopen(req, timeout=30, config={"github_proxy": cfg["proxy"] if "proxy" in cfg else ""}) as r:
             buf = r.read()
             return buf if raw else json.loads(buf.decode("utf-8") or "{}")
     # gh CLI 回退
@@ -457,7 +461,7 @@ def setup(config=None, repo_name="runtime-bins", recreate=False, verbose=False,
         req = urllib.request.Request(upload_url, data=data, method="POST")
         req.add_header("Authorization", "Bearer " + tok)
         req.add_header("Content-Type", "application/gzip")
-        with urllib.request.urlopen(req, timeout=180) as r:
+        with ghnet.urlopen(req, timeout=180, config={"github_proxy": cfg["proxy"] if "proxy" in cfg else ""}) as r:
             r.read()
         log("已上传 bins-pack.tgz（%.1f MB）" % (len(data) / 1048576.0))
     except Exception as e:

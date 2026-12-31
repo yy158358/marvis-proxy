@@ -11,11 +11,16 @@
 - **模型里没有新加的 1214**：`models.json` 里有 `deepseek-v4-flash-official`（DeepSeek-V4.1-Flash-1214 视觉），但 `models.example.json` 模板漏了 → 新装/升级补不到。已补进模板。
 - **手机端「一键探测」结果气泡被底部导航挡住**：窄屏 `bottom: 18px` → `calc(72px + env(safe-area-inset-bottom, 0px))`。
 
+### 新增
+
+- **控制台「发现新版本」提醒**：启动时查一次 GitHub 最新 release（`/admin/update`，读 `releases/latest` 跟 `VERSION` 比），有新版本就在页头出现一个「发现新版本 vX.Y.Z」的胶囊，点开是 GitHub release 页。结果缓存在 `data/update_check.json`（成功 6 小时、失败 30 分钟退避），连不上 GitHub 就静默不显示。
+- **GitHub 请求支持代理**（`cap/ghnet.py`）：设备码 / 网页授权 / 云端产指纹的 GitHub 请求统一走它，优先读 `config.json` 的 `github_proxy`，其次环境变量 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`；直连 github.com 报 `WinError 10060` / `10054` 时错误文案会给出配代理的提示。不配代理时行为跟以前完全一样。
+
 ### 其它
 
 - **`config.json` 升级改成增量合并**（`serve.py::_ensure_config`，与 models 同一套规则）：模板新增的键自动补、用户已有的值（含空串）不覆盖、用户删过的键记 `_removed` 不再补回、写前备份 `config.json.bak.<时间>`；只在模板键集合变化时写盘。
-- 注释/文档改符合现状：`uskey_pure.py` 不是 PUBLIC_STUB 骨架（仓库里就是完整实现）；Windows 默认顺序 `pure` → `official`（official 票内 qimei 恒为本机值，只作兜底），POSIX 顺序不变（`local` → `pure` → …）；README 补 config 增量合并说明。
-- 新增 `tools/tests/config_merge_test.py`（7 个用例）并接进 CI。
+- 注释/文档改符合现状：`uskey_pure.py` 不是 PUBLIC_STUB 骨架（仓库里就是完整实现）；Windows 默认顺序 `pure` → `official`（official 票内 qimei 恒为本机值，只作兜底），POSIX 顺序不变（`local` → `pure` → …）；README 补 config 增量合并说明 + `github_proxy` 说明。
+- 新增 `tools/tests/config_merge_test.py`（7 个用例）与 `tools/tests/update_check_test.py`（5 个用例），并接进 CI。
 
 ## 0.4.7 — 2026-12-31
 

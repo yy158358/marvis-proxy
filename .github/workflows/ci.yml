@@ -99,6 +99,9 @@ jobs:
         # 用户删掉的键也不能被模板塞回来。
         run: python3 tools/tests/config_merge_test.py
 
+      - name: 更新提醒（版本比较 / 缓存 / 失败退避，离线）
+        run: python3 tools/tests/update_check_test.py
+
       - name: 隐私防线（真实指纹 / 令牌不得入库）
         run: python3 tools/tests/privacy_test.py
 

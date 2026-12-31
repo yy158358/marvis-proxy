@@ -374,6 +374,8 @@ magpie import "magpie://import?name=Marvis%20Proxy&id=marvis-proxy&chat=http%3A%
 
 > 注册 OAuth App：`Application name` 随便填，Callback 填 `http://localhost:8088/admin/github/callback`，**务必勾 `Enable Device Flow`**，复制 `Client ID` 填进配置。设备码不读回调地址，用户改端口/改地址都不影响。
 
+> **连不上 GitHub（`WinError 10060` 超时 / `10054` 连接被重置）**：说明这台机器需要走代理。在 `config.json` 加 `"github_proxy": "http://127.0.0.1:7890"`（或设环境变量 `HTTPS_PROXY`），重启服务后再点；设备码、网页授权、云端产指纹的 GitHub 请求都会走它。
+
 ### 仓库里最终要有两个东西
 
 一键初始化会**自动**建好，不需要手动准备。想知道它往仓库里放了什么：

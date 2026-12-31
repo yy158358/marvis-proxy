@@ -1014,6 +1014,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not self._admin_ok():
                     return self._json(401, {"error": "admin_token 不对"})
                 return self._json(200, admin_api.risk_status(self.ctx))
+            if path == "/admin/update":
+                # 更新提醒：读 GitHub 最新 release（releases/latest）跟 VERSION 比；
+                # 结果缓存 6 小时、失败 30 分钟退避，连不上 GitHub 也不会拖慢页面。
+                if not self._admin_ok():
+                    return self._json(401, {"error": "admin_token 不对"})
+                return self._json(200, admin_api.update_info(self.ctx))
             if path == "/admin/trace":
                 # 给「另一个 agent / 另一个人」看链路用的观测口：最近 N 轮请求摘要。
                 # 只要 admin_token（配了的话）。不含票据、不含正文、不含凭证明文。
