@@ -107,8 +107,8 @@ export default {
           barFormat: (v) => fmtInt(Math.round(v)), lineFormat: (v) => fmtMs(v),
         })}
         <div class="legend" style="padding:2px 14px 10px">
-          <span class="legend-item"><i class="legend-key" style="background:#12696E"></i>请求数（柱）</span>
-          <span class="legend-item"><i class="legend-key" style="background:#C43F27"></i>平均延迟（线 · 右轴）</span>
+          <span class="legend-item"><i class="legend-key" style="background:#1F7A45"></i>请求数（柱）</span>
+          <span class="legend-item"><i class="legend-key" style="background:#C4392B"></i>平均延迟（线 · 右轴）</span>
           <span class="legend-item legend-dim">${rangeToday ? '按小时' : '按天'}</span>
         </div>`;
       enableTips(chartWell);
@@ -230,12 +230,12 @@ export default {
         const sparkTok = strip.querySelector('[data-spark="tok"]');
         if (sparkReq) {
           sparkReq.innerHTML = items.length >= 2
-            ? sparkline(items.map((it) => it.requests || 0), { width: 120, height: 20, color: '#12696E' })
+            ? sparkline(items.map((it) => it.requests || 0), { width: 120, height: 20, color: '#1F7A45' })
             : '';
         }
         if (sparkTok) {
           sparkTok.innerHTML = items.length >= 2
-            ? sparkline(items.map((it) => it.total_tokens || 0), { width: 120, height: 20, color: '#8B8477' })
+            ? sparkline(items.map((it) => it.total_tokens || 0), { width: 120, height: 20, color: '#8F928B' })
             : '';
         }
 
@@ -258,9 +258,9 @@ export default {
         /* 总量 = 输入 + 输出（已实测 total_tokens 恰好等于两者之和）；推理含在输出里，只是单列看比例 */
         const tokTotal = sum.prompt + sum.completion || 1;
         const comp = [
-          { name: '输入', v: sum.prompt, bar: sum.prompt, color: '#8B8477' },
-          { name: '输出', v: sum.completion, bar: Math.max(0, sum.completion - sum.reasoning), color: '#12696E' },
-          { name: '其中推理', v: sum.reasoning, bar: sum.reasoning, color: '#C43F27' },
+          { name: '输入', v: sum.prompt, bar: sum.prompt, color: '#8F928B' },
+          { name: '输出', v: sum.completion, bar: Math.max(0, sum.completion - sum.reasoning), color: '#1F7A45' },
+          { name: '其中推理', v: sum.reasoning, bar: sum.reasoning, color: '#C4392B' },
         ];
         const pctOf = (v) => (v / tokTotal) * 100;
         compBody.innerHTML = `

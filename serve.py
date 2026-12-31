@@ -223,14 +223,15 @@ def _endpoints(base):
 def _models_etag(ctx):
     """模型清单的指纹：只哈希输入文件，不哈希响应体（哈希体等于每次先序列化，白省）。
 
-    输入只有 models.json、slot_probe.json 和代码版本，三者变了响应体才会变。
-    mtime 用 ns，避免「同一秒内改两次」拿到旧指纹。
+    输入只有 models.json、slot_probe.json、qimei-trace/detected.json 和代码版本，
+    它们变了响应体才会变。mtime 用 ns，避免「同一秒内改两次」拿到旧指纹。
     """
     h = hashlib.sha1()
     h.update(("v=" + PROVIDER_VERSION).encode())
-    probe_path = os.path.join(ctx.get("data_dir") or os.path.join(ROOT, "data"),
-                              admin_api.SLOT_PROBE_FILE)
-    for p in (os.path.join(ROOT, "models.json"), probe_path):
+    data_dir = ctx.get("data_dir") or os.path.join(ROOT, "data")
+    probe_path = os.path.join(data_dir, admin_api.SLOT_PROBE_FILE)
+    fp_path = os.path.join(data_dir, admin_api.QIMEI_TRACE_FILE)
+    for p in (os.path.join(ROOT, "models.json"), probe_path, fp_path):
         try:
             st = os.stat(p)
             h.update(("%s|%d|%d" % (p, st.st_mtime_ns, st.st_size)).encode())
@@ -932,7 +933,8 @@ class Handler(BaseHTTPRequestHandler):
             # 只给 /v1/models 会让它 404，模型发现就只能退回内置清单。
             if path in ("/v1/models", "/models"):
                 probe = admin_api.load_slot_probe(self.ctx)
-                payload = openai_api.models_payload(self.ctx["models"], probe)
+                fp = admin_api.load_qimei_trace(self.ctx)
+                payload = openai_api.models_payload(self.ctx["models"], probe, fp)
                 payload["provider"] = provider_block(self.ctx)
                 etag = _models_etag(self.ctx)
                 if _etag_match(self.headers.get("If-None-Match"), etag):
@@ -945,7 +947,8 @@ class Handler(BaseHTTPRequestHandler):
                 prefix = "/v1/models/" if path.startswith("/v1/models/") else "/models/"
                 name = unquote(path[len(prefix):]).strip().strip("/")
                 item, resolved = openai_api.model_detail(
-                    self.ctx["models"], admin_api.load_slot_probe(self.ctx), name)
+                    self.ctx["models"], admin_api.load_slot_probe(self.ctx), name,
+                    admin_api.load_qimei_trace(self.ctx))
                 hdrs = {"X-Marvis-Resolved-From": resolved} if resolved else None
                 return self._json(200, item, extra_headers=hdrs)
             if path in ("/", "/index.html"):

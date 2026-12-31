@@ -38,7 +38,6 @@ function buildNav() {
   ROUTES.forEach((r) => {
     const a = h(
       `<a class="nav-item" href="#/${r.id}" data-route="${r.id}">
-        <span class="nav-chan" aria-hidden="true"></span>
         <span class="nav-label">${esc(r.label)}</span>
         <span class="nav-en">${esc(r.en)}</span>
       </a>`

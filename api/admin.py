@@ -2,6 +2,7 @@
 """管理面：加号（出链接 / 收回填）、账号池、用量、清理。只监听 127.0.0.1。"""
 import json
 import os
+import sys
 import threading
 import time
 import uuid
@@ -14,6 +15,8 @@ from cap import uskey as uskey_cap
 from core.store import iso, now
 from core import risk as risk_cap
 from core.version import VERSION
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class AdminError(Exception):
@@ -338,6 +341,191 @@ def _slot_probe_path(ctx):
     return os.path.join(ctx.get("data_dir") or "data", SLOT_PROBE_FILE)
 
 
+QIMEI_TRACE_FILE = os.path.join("qimei-trace", "detected.json")
+
+
+def _qimei_trace_path(ctx):
+    return os.path.join(ctx.get("data_dir") or "data", QIMEI_TRACE_FILE)
+
+
+def load_qimei_trace(ctx):
+    """读模型指纹检测结果（tools/qimei_trace.py 写的）；没有就是空 dict。
+
+    结构：{"updated_at": "...", "slots": {"<槽位>": {"model", "confidence", "samples", "at"}}}
+    文件坏了也当没有，不拦页面。
+    """
+    try:
+        with open(_qimei_trace_path(ctx), "r", encoding="utf-8") as f:
+            obj = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return obj if isinstance(obj, dict) else {}
+
+
+# ---------------- 模型指纹（置信度）检测 ----------------
+# 槽位探测只读上游回显的名字（deepseek-v4.1-flash-h20 这类内部代号），答不出
+# 「到底是哪个具体版本」。模型指纹比对（tools/qimei_trace.py，官方 LDA + 重排 +
+# 温度校准）才答得出。探测槽位时顺手在后台跑一遍，结果写 detected.json。
+#
+# 指纹算法是官方 JS（lmcore.js + WASM），要 node 才跑得起来。没有 node 就跳过，
+# 不清空已有的指纹结果。
+_QIMEI_TRACE_GUARD = threading.Lock()
+_QIMEI_TRACE_STATE = {"running": False, "started": 0.0, "error": "", "done": 0, "total": 0}
+
+
+def _qimei_trace_mod():
+    """按路径加载 tools/qimei_trace.py（tools 不是包）。"""
+    import importlib.util
+    path = os.path.join(ROOT, "tools", "qimei_trace.py")
+    if not os.path.exists(path):
+        return None
+    spec = importlib.util.spec_from_file_location("qimei_trace", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def qimei_trace_node():
+    """有没有可用的 node —— 没有就不跑指纹检测（算法是 JS）。"""
+    try:
+        from core.nodebin import find_node
+        return find_node() or ""
+    except Exception:
+        return ""
+
+
+def _trace_age_hours(at):
+    """detected.json 里的 at（本地时间，可能带 T）→ 距今多久；读不懂返回 None。"""
+    if not at:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return (time.time() - time.mktime(time.strptime(at, fmt))) / 3600.0
+        except ValueError:
+            continue
+    return None
+
+
+def qimei_trace_due(ctx, slots=None):
+    """哪些槽位该测指纹：没测过、或上次比 interval 旧。给了 slots 就只看这些。"""
+    config = ctx.get("config") or {}
+    raw = config.get("qimei_trace_interval_hours")
+    hours = 24.0 if raw is None else float(raw)      # 0 是合法值（每次探测都重测），别被 or 吃掉
+    cur = load_qimei_trace(ctx).get("slots") or {}
+    todo = []
+    for s in (slots or list(cur) or slot_order(ctx.get("models") or {})):
+        age = _trace_age_hours((cur.get(s) or {}).get("at") or "")
+        if age is None or age >= hours:
+            todo.append(s)
+    return todo
+
+
+def _save_qimei_trace(ctx, slot, r):
+    """把一次判定写进 detected.json（与 tools/qimei_trace.py 写的同一个文件）。"""
+    p = _qimei_trace_path(ctx)
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            cur = json.load(f)
+    except (OSError, ValueError):
+        cur = {}
+    slots = cur.setdefault("slots", {})
+    top = (r.get("results") or [{}])[0]
+    if not top.get("model"):
+        return False
+    slots[slot] = {"model": top.get("model"), "confidence": top.get("probability"),
+                   "samples": r.get("used_outputs"),
+                   "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+    cur["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cur, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, p)
+        return True
+    except OSError:
+        return False
+
+
+def _qimei_trace_worker(ctx, slots):
+    """后台线程：逐槽位生成 3 道标准题 → 问模型 → 官方算法判定 → 写 detected.json。"""
+    config = ctx.get("config") or {}
+    try:
+        T = _qimei_trace_mod()
+        if T is None:
+            raise RuntimeError("tools/qimei_trace.py 不存在")
+        paths = T._ensure_files()
+        row = _probe_account(ctx["pool"])
+        if row is None:
+            raise RuntimeError("池里没有账号")
+        acc = {"openid": row["openid"], "access_token": row["access_token"],
+               "guid": row["guid"], "login_type": row["login_type"],
+               "qimei36": row["qimei36"]}
+        for slot in slots:
+            try:
+                chs = T.gen_challenges(paths, 3)
+                probes = []
+                for ch in chs:
+                    payload = {"model": slot,
+                               "messages": [{"role": "user", "content": ch["prompt"]}],
+                               "max_tokens": 32768, "stream": False}
+                    meta = chat_cap.request_meta(slot)
+                    st, hdrs, raw, ms = chat_cap.call(acc, config, payload, 400, meta=meta)
+                    obj = json.loads(raw.decode("utf-8", "replace")) or {}
+                    txt = ((obj.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                    probes.append({"text": txt, "expected_count": ch["expected_count"]})
+                    time.sleep(1)
+                r = T.analyze(paths, probes)
+                if _save_qimei_trace(ctx, slot, r):
+                    _QIMEI_TRACE_STATE["done"] = _QIMEI_TRACE_STATE.get("done", 0) + 1
+                    sys.stderr.write("[qimei-trace] %s → %s (%s)\n"
+                                     % (slot, (r.get("results") or [{}])[0].get("model"),
+                                        "%.2f" % (100 * ((r.get("results") or [{}])[0].get("probability") or 0))))
+                    sys.stderr.flush()
+            except Exception as e:
+                sys.stderr.write("[qimei-trace] %s failed: %r\n" % (slot, e))
+                sys.stderr.flush()
+    except BaseException as e:          # SystemExit 也要记：否则线程静默死掉、查不到原因
+        _QIMEI_TRACE_STATE["error"] = str(e)[:200]
+        sys.stderr.write("[qimei-trace] 指纹检测中断：%r\n" % (e,))
+        sys.stderr.flush()
+    finally:
+        _QIMEI_TRACE_STATE["running"] = False
+
+
+def start_qimei_trace(ctx, slots=None):
+    """槽位探测完之后调用：有 node 就后台补跑指纹置信度，没 node 就跳过。
+
+    返回 {"ran": bool, "why": str, "slots": [...]}，不抛异常（探测不能被它带崩）。
+    """
+    config = ctx.get("config") or {}
+    if not config.get("qimei_trace_auto", True):
+        return {"ran": False, "why": "qimei_trace_auto=false"}
+    if not qimei_trace_node():
+        return {"ran": False, "why": "没有 node（指纹算法是 JS，装了 node 才会自动测）"}
+    todo = qimei_trace_due(ctx, slots)
+    if not todo:
+        return {"ran": False, "why": "指纹还在有效期"}
+    with _QIMEI_TRACE_GUARD:
+        if _QIMEI_TRACE_STATE["running"]:
+            return {"ran": False, "why": "上一轮指纹检测还在跑"}
+        _QIMEI_TRACE_STATE.update({"running": True, "started": time.time(),
+                                   "error": "", "done": 0, "total": len(todo)})
+    t = threading.Thread(target=_qimei_trace_worker, args=(ctx, todo),
+                         name="qimei-trace", daemon=True)
+    t.start()
+    return {"ran": True, "slots": todo}
+
+
+def qimei_trace_status(ctx):
+    """给 /health 或页面看的指纹检测状态。"""
+    st = dict(_QIMEI_TRACE_STATE)
+    st.update({"has_node": bool(qimei_trace_node()),
+               "enabled": bool((ctx.get("config") or {}).get("qimei_trace_auto", True)),
+               "interval_hours": float((ctx.get("config") or {}).get("qimei_trace_interval_hours") or 24)})
+    return st
+
+
 def load_slot_probe(ctx):
     """读上次的槽位探测结果；没探过就是空 dict。文件坏了也当没探过，不拦页面。"""
     try:
@@ -548,6 +736,11 @@ def _probe_slots_locked(ctx, auto, extras=None):
         _save_slot_probe(ctx, res)
     except OSError as e:
         res["warning"] = "结果没写进 %s：%s" % (_slot_probe_path(ctx), e)
+    # 探测完顺手补跑模型指纹置信度（有 node 才跑，后台线程，不阻塞这次响应）
+    try:
+        res["qimei_trace"] = start_qimei_trace(ctx, [x["slot"] for x in keep if x.get("ok")])
+    except Exception as e:
+        res["qimei_trace"] = {"ran": False, "why": "启动失败：%r" % (e,)}
     return res
 
 
@@ -1043,6 +1236,8 @@ def health(ctx):
         "upstream_pool": chat_cap.pool_stats(),
         # 模型自动探测：at=上次结果时间，auto=那次是不是自动跑的，enabled=配置开关
         "slot_probe": slot_probe_status(ctx),
+        # 模型指纹（置信度）检测：running=后台在跑，has_node=有没有 node，error=上次失败原因
+        "qimei_trace": qimei_trace_status(ctx),
         "last_cleanup": ctx.get("last_cleanup"),
         "last_backup": ctx.get("last_backup"),
         "uskey": _uskey_brief(),

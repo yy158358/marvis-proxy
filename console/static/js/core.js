@@ -457,8 +457,8 @@ export function countUp(el, to, fmt) {
  *  每个点都带 data-tip，配合 enableTips() 出悬停气泡。 */
 export function areaChart(items, opt) {
   const o = Object.assign(
-    { height: 230, width: 1000, pad: 18, padLeft: 44, labelBand: 20, color: '#12696E',
-      line: null, lineColor: '#C43F27', lineLabel: '', showX: true, unit: '' },
+    { height: 230, width: 1000, pad: 18, padLeft: 44, labelBand: 20, color: '#1F7A45',
+      line: null, lineColor: '#C4392B', lineLabel: '', showX: true, unit: '' },
     opt || {}
   );
   if (!items || !items.length) {
@@ -498,7 +498,7 @@ export function areaChart(items, opt) {
     out += `<line x1="${LX}" y1="${y}" x2="${o.width - o.pad}" y2="${y}"
       stroke="rgba(25,23,20,${f === 1 ? 0.18 : 0.08})" stroke-width="1"/>`;
     out += `<text x="${LX - 8}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end"
-      font-family="IBM Plex Mono, monospace" font-size="10" fill="#8B8477">${esc(yFmt(v))}</text>`;
+      font-family="IBM Plex Mono, monospace" font-size="10" fill="#8F928B">${esc(yFmt(v))}</text>`;
   });
 
   out += `<path d="${areaPath}" fill="url(#${gid})"/>`;
@@ -526,7 +526,7 @@ export function areaChart(items, opt) {
     out += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2.8" fill="${o.color}"/>`;
     if (o.showX && d.xLabel && labeled.has(i)) {
       out += `<text x="${cx.toFixed(1)}" y="${(baseY + 14).toFixed(1)}" text-anchor="middle"
-        font-family="IBM Plex Mono, monospace" font-size="10" fill="#8B8477">${esc(d.xLabel)}</text>`;
+        font-family="IBM Plex Mono, monospace" font-size="10" fill="#8F928B">${esc(d.xLabel)}</text>`;
     }
     /* 整列热区：鼠标进这一列就出气泡，比只瞄圆点好点 */
     out += `<rect x="${(cx - slot / 2).toFixed(1)}" y="${o.pad}" width="${slot.toFixed(1)}"
@@ -566,7 +566,7 @@ function ensureTip(node) {
 export function mixChart(items, o = {}) {
   const cfg = Object.assign({
     height: 190, width: 1000, pad: 18, padLeft: 46, padRight: 46,
-    labelBand: 20, barColor: '#12696E', lineColor: '#C43F27',
+    labelBand: 20, barColor: '#1F7A45', lineColor: '#C4392B',
     barFormat: null, lineFormat: null,
   }, o);
   const n = Math.max(1, items.length);
@@ -589,7 +589,7 @@ export function mixChart(items, o = {}) {
     out += `<line x1="${cfg.padLeft}" y1="${y}" x2="${cfg.width - cfg.padRight}" y2="${y}"
       stroke="rgba(25,23,20,${f === 1 ? 0.18 : 0.08})" stroke-width="1"/>`;
     out += `<text x="${cfg.padLeft - 8}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end"
-      font-family="IBM Plex Mono, monospace" font-size="10" fill="#8B8477">${esc(fb(maxBar * f))}</text>`;
+      font-family="IBM Plex Mono, monospace" font-size="10" fill="#8F928B">${esc(fb(maxBar * f))}</text>`;
     out += `<text x="${cfg.width - cfg.padRight + 8}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="start"
       font-family="IBM Plex Mono, monospace" font-size="10" fill="${cfg.lineColor}">${esc(fl(maxLine * f))}</text>`;
   });
@@ -606,7 +606,7 @@ export function mixChart(items, o = {}) {
     const labelStep = Math.max(1, Math.ceil(n / 10));
     if (cfg.showX && i % labelStep === 0) {
       out += `<text x="${X(i).toFixed(1)}" y="${baseY + 15}" text-anchor="middle"
-        font-family="IBM Plex Mono, monospace" font-size="10" fill="#8B8477">${esc(it.xLabel !== undefined ? it.xLabel : (it.label || ''))}</text>`;
+        font-family="IBM Plex Mono, monospace" font-size="10" fill="#8F928B">${esc(it.xLabel !== undefined ? it.xLabel : (it.label || ''))}</text>`;
     }
     out += `<rect x="${(cfg.padLeft + slot * i).toFixed(1)}" y="${cfg.pad}" width="${slot.toFixed(1)}"
       height="${innerH}" fill="transparent" data-tip="${esc(it.tip || '')}"/>`;
@@ -656,7 +656,7 @@ export function enableTips(root) {
  *  柱用单一颜色；折线用另一把尺（右轴），两件事各说各的。 */
 export function bars(items, opt) {
   const o = Object.assign(
-    { height: 210, width: 1000, pad: 14, label: 'req', color: '#8B8477', showX: false },
+    { height: 210, width: 1000, pad: 14, label: 'req', color: '#8F928B', showX: false },
     opt || {}
   );
   if (!items || !items.length) {
@@ -696,7 +696,7 @@ export function bars(items, opt) {
   });
   // 峰值刻度：左轴（请求数）放左边，右轴留给下面的 p95 折线。
   out += `<text x="${o.pad}" y="${(baseY - innerH + 9).toFixed(1)}"
-    font-family="IBM Plex Mono, monospace" font-size="10" fill="#8B8477">${esc(fmtCompact(maxV))}</text>`;
+    font-family="IBM Plex Mono, monospace" font-size="10" fill="#8F928B">${esc(fmtCompact(maxV))}</text>`;
 
   items.forEach((d, i) => {
     const x = o.pad + slot * i + slot / 2;
@@ -709,7 +709,7 @@ export function bars(items, opt) {
 
     if (o.showX && d.xLabel && labeled.has(i)) {
       out += `<text x="${x.toFixed(1)}" y="${(baseY + 14).toFixed(1)}" text-anchor="middle"
-        font-family="IBM Plex Mono, monospace" font-size="10" fill="#8B8477">${esc(d.xLabel)}</text>`;
+        font-family="IBM Plex Mono, monospace" font-size="10" fill="#8F928B">${esc(d.xLabel)}</text>`;
     }
   });
 
@@ -728,15 +728,15 @@ export function bars(items, opt) {
       const y = LY(v).toFixed(1);
       d += (i ? ' L' : 'M') + x + ' ' + y;
     });
-    out += `<path d="${d}" fill="none" stroke="${o.lineColor || '#C43F27'}"
+    out += `<path d="${d}" fill="none" stroke="${o.lineColor || '#C4392B'}"
       stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>`;
     o.line.forEach((v, i) => {
       const x = (o.pad + slot * i + slot / 2).toFixed(1);
       const y = LY(v).toFixed(1);
-      out += `<circle cx="${x}" cy="${y}" r="2.6" fill="${o.lineColor || '#C43F27'}"/>`;
+      out += `<circle cx="${x}" cy="${y}" r="2.6" fill="${o.lineColor || '#C4392B'}"/>`;
     });
     out += `<text x="${o.width - o.pad}" y="${(baseY - innerH + 9).toFixed(1)}" text-anchor="end"
-      font-family="IBM Plex Mono, monospace" font-size="10" fill="${o.lineColor || '#C43F27'}">${esc(o.lineLabel || '')} ${esc(fmtMs(lmax))}</text>`;
+      font-family="IBM Plex Mono, monospace" font-size="10" fill="${o.lineColor || '#C4392B'}">${esc(o.lineLabel || '')} ${esc(fmtMs(lmax))}</text>`;
   }
 
   out += `<line x1="${o.pad}" y1="${baseY}" x2="${o.width - o.pad}" y2="${baseY}"
@@ -749,7 +749,7 @@ export function bars(items, opt) {
 
 /** 行内迷你折线 */
 export function sparkline(values, opt) {
-  const o = Object.assign({ width: 108, height: 26, color: '#12696E' }, opt || {});
+  const o = Object.assign({ width: 108, height: 26, color: '#1F7A45' }, opt || {});
   const vals = (values || []).filter((v) => Number.isFinite(v));
   if (vals.length < 2) return `<span class="cell-mute">—</span>`;
   const max = Math.max(...vals) || 1;

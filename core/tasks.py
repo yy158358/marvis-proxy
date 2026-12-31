@@ -111,6 +111,33 @@ class TaskManager(object):
         self.executor.submit(self._run, task_id)
         return self.get(task_id)
 
+    def submit_many(self, prompt, size, n=1, client_key="", model=""):
+        """一次提交 n 张图（`/v1/images/generations` 的 n>1）。
+
+        上游一个任务只出一张，所以 n>1 就是「拆成 n 个任务、共用同一提示词」。
+        队列余量先整体判一次：**不够就一张都不排**——半批入队既难向调用方解释，
+        又会让客户端重试时把图叠成一堆。真到了中途失败（磁盘/线程池），
+        已入队的那几张会被撤掉，同样不留半批。
+        """
+        n = max(1, int(n or 1))
+        limit = int(self.config.get("image_queue_max") or 32)
+        if limit > 0:
+            q = self.queued_count()
+            if q + n > limit:
+                raise TaskQueueFull(q + n, limit)
+        items = []
+        try:
+            for _ in range(n):
+                items.append(self.submit(prompt, size, client_key=client_key, model=model))
+        except Exception:
+            for t in items:
+                try:
+                    self.cancel(t["id"])
+                except Exception:
+                    pass
+            raise
+        return items
+
     def get(self, task_id):
         row = self.store.q1("SELECT * FROM tasks WHERE id=?", (task_id,))
         if row is None:

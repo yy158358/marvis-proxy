@@ -92,11 +92,15 @@ def resolve_slot(models, name):
     raise ApiError(404, "模型不存在：%s（可用：%s）" % (name, known), "model_not_found")
 
 
-def models_payload(models, probe=None):
+def models_payload(models, probe=None, fp=None):
     """对外模型清单。
 
     ``probe`` 是 `api/admin.py:probe_slots` 落盘的结果；给了就顺手标上每个模型
     所属槽位「上一次探测时上游报的真实模型」，页面据此画「槽位 → 真实模型 → 路由名」。
+
+    ``fp`` 是 `tools/qimei_trace.py` 的模型指纹检测结果：``slot → {model, confidence}``。
+    与 probe 的区别：probe 只读上游回显的名字，fp 是「数字指纹」比对得出的实际型号与
+    置信度（含 LDA + 重排 + 温度校准）。有了就给 item 加 ``fingerprint`` 字段。
     """
     probed = (probe or {}).get("slots") or []
     probed_at = (probe or {}).get("at") or ""
@@ -150,6 +154,15 @@ def models_payload(models, probe=None):
             item["actual_header"] = hit.get("actual_model") or ""
             item["actual_ok"] = bool(hit.get("ok"))
             item["probed_at"] = probed_at
+        if fp:
+            fph = ((fp.get("slots") or {}).get(item.get("marvis_slot") or "")) or {}
+            if fph.get("model"):
+                item["fingerprint"] = {
+                    "model": fph.get("model"),
+                    "confidence": fph.get("confidence"),
+                    "samples": fph.get("samples"),
+                    "at": fph.get("at") or "",
+                }
         data.append(item)
     out = {"object": "list", "data": data}
     if probed:
@@ -159,7 +172,7 @@ def models_payload(models, probe=None):
     return out
 
 
-def model_detail(models, probe, name):
+def model_detail(models, probe, name, fp=None):
     """单个模型详情：先按 id 精确匹配，再按 alt_ids 大小写不敏感匹配。
 
     返回 (对象, 实际命中的写法)。对象与 /v1/models 列表里的完全一致——
@@ -169,7 +182,7 @@ def model_detail(models, probe, name):
     name = (name or "").strip()
     if not name:
         raise ApiError(404, "模型不存在：（空）", "model_not_found", param="model")
-    pack = models_payload(models, probe)
+    pack = models_payload(models, probe, fp)
     data = pack.get("data") or []
     for item in data:
         if item.get("id") == name:

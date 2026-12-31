@@ -1,8 +1,10 @@
 /* ============================================================
    pages/models.js —— 模型
    /v1/models 是客户端真正看到的那份清单。
-   上半页画「槽位 → 上游真实模型 → 路由到它的名字」，
-   真实模型名只能靠探测（POST /admin/models/probe）拿到。
+   上半页画「槽位 → 指纹判定 → 上游回显」：
+     · 指纹判定 = tools/qimei_trace.py 的数字指纹比对（真版本）
+     · 上游回显 = 探测 POST /admin/models/probe 拿到的网关内部代号
+   下半页「模型清单」表把模型名、能力、上下文、别名列出来。
    ============================================================ */
 
 import {
@@ -26,7 +28,7 @@ export default {
   sub: '对外暴露的模型清单。多个名字可能落在同一个上游槽位上——那是刻意的路由，不是重复。',
 
   async render() {
-    const root = h(`<div class="stack"></div>`);
+    const root = h(`<div class="stack is-models-page"></div>`);
     let payload = null;
 
     async function load() {
@@ -49,30 +51,33 @@ export default {
 
       const slots = new Set(models.map((m) => m.marvis_slot).filter(Boolean));
       const maxCtx = models.reduce((s, m) => Math.max(s, m.context_window || 0), 0);
-      const maxOut = models.reduce((s, m) => Math.max(s, m.max_output_tokens || 0), 0);
+      // 指纹：已测几个、最低置信度多少（<60% 在卡片上会标「存疑」）
+      const fpCount = models.filter((m) => m.fingerprint && m.fingerprint.model).length;
+      const fpWorst = models.map((m) => m.fingerprint).filter((f) => f && f.model)
+        .reduce((lo, f) => (lo == null || (f.confidence || 0) < (lo.confidence || 0)) ? f : lo, null);
 
-      const strip = h(`<div class="strip">
+      const strip = h(`<div class="strip is-bento">
         <div class="readout"><span class="readout-label">模型</span>
           <span class="readout-value"><span class="rv-main">0</span><span class="readout-unit">个</span></span>
           <span class="readout-note">客户端看到的名字（表里按槽位合并）</span></div>
         <div class="readout"><span class="readout-label">上游槽位</span>
           <span class="readout-value"><span class="rv-main">0</span><span class="readout-unit">个</span></span>
           <span class="readout-note">真正的路由目的地</span></div>
+        <div class="readout"><span class="readout-label">指纹已测</span>
+          <span class="readout-value"><span class="rv-main">0</span><span class="readout-unit">/ ${models.length}</span></span>
+          <span class="readout-note">${fpWorst ? `数字指纹比对 · 最低 ${(100 * (fpWorst.confidence || 0)).toFixed(1)}%` : '还没测（探测槽位后自动跑）'}</span></div>
         <div class="readout"><span class="readout-label">最大上下文</span>
           <span class="readout-value"><span class="rv-main">0</span></span>
           <span class="readout-note">按厂商公开规格填</span></div>
-        <div class="readout"><span class="readout-label">单次输出上限</span>
-          <span class="readout-value"><span class="rv-main">0</span></span>
-          <span class="readout-note">单次响应最多 token</span></div>
       </div>`);
 
       const cells = strip.querySelectorAll('.rv-main');
       countUp(cells[0], models.length, fmtInt);
       countUp(cells[1], slots.size, fmtInt);
-      countUp(cells[2], maxCtx, fmtCompact);
-      countUp(cells[3], maxOut, fmtCompact);
+      countUp(cells[2], fpCount, fmtInt);
+      countUp(cells[3], maxCtx, fmtCompact);
 
-      /* ---- 槽位 → 真实模型 → 路由名 ---- */
+      /* ---- 槽位 → 指纹判定 → 上游回显 ---- */
       const bySlot = new Map();
       models.forEach((m) => {
         const s = m.marvis_slot || '—';
@@ -83,8 +88,9 @@ export default {
       probedSlots.forEach((it) => {
         if (it.slot && !bySlot.has(it.slot)) bySlot.set(it.slot, []);
       });
-      // 但它们如果没挂任何模型名，就不在这里列卡片：既不在 /v1/models 里，也没有路由名
-      // 可对应，列出来只是一张写着「没有模型挂在这个槽位上」的空卡。数量与名字记到脚注。
+      // 但它们如果没挂任何模型名，就不在这里列卡片：既不在 /v1/models 里，
+      // 也没有模型名可显示，列出来只是一张写着「没有模型挂在这个槽位上」的空卡。
+      // 数量与名字记到脚注。
       const hiddenSlots = [];
       bySlot.forEach((list, slot) => {
         if (!list.length) { hiddenSlots.push(slot); bySlot.delete(slot); }
@@ -93,16 +99,16 @@ export default {
       const passed = probedSlots.filter((it) => it.ok).length;
       const metaText = probedAt
         ? `探测 ${probedSlots.length} 个槽位 · ${passed}/${probedSlots.length} 通 · 探于 ${fmtProbeAt(probedAt)}${probe.account ? `（#${probe.account.id}）` : ''}${probe.auto ? ' · 自动' : ' · 手动'}`
-        : '还没自动探测过，下面的「真实模型」是空的；等启动后的第一轮，或点右边的按钮';
+        : '还没探测过：等启动后的第一轮自动探测，或点右边的按钮';
 
-      const probeBtn = h(`<button class="btn btn-sm" id="probe-slots">${probedAt ? '重新探测' : '探测槽位'}</button>`);
+      const probeBtn = h(`<button class="btn btn-ghost btn-sm" id="probe-slots">${probedAt ? '重新探测' : '探测槽位'}</button>`);
 
-      const slotList = h(`<div class="stack" style="gap:10px">
+      const slotList = h(`<div class="slot-grid">
         ${Array.from(bySlot.entries()).map(([slot, list]) => {
           const hit = probeMap.get(slot);
-          /* 「真实模型」一律用响应体里的 model：那是上游回显的规范模型名。
-             Marvis-Actual-Model 头是内部代号（deepseek-v4.1-flash-external），
-             两边写法不同、有时还只有头里有名字，所以头只放 title 备查。 */
+          /* 「上游回显」用响应体里的 model：网关回显的规范名字（deepseek-v4.1-flash-h20 这种，
+             是内部代号/部署名，不是版本号——真正的版本看上一行的「指纹判定」）。
+             Marvis-Actual-Model 头是内部代号（deepseek-v4.1-flash-external），只放 title 备查。 */
           const bodyName = hit ? (hit.body_model || hit.actual_model || '') : '';
           const hdrName = hit ? (hit.actual_model || '') : '';
           const hdrTitle = hdrName ? `响应头：${hdrName}` : '';
@@ -120,29 +126,31 @@ export default {
           const when = hit
             ? `<span class="slot-ms">${hit.ms != null ? `${hit.ms} ms` : ''}${hit.ok ? '' : ' · 没拿到'}</span>`
             : '';
-          const claude = (hit && hit.claude) || [];
-          const ids = list.map((m) => m.id);
-          const routeChips = ids.length
-            ? ids.map((id) => `<span class="tag tag-idle">${esc(id)}</span>`).join('')
-            : '<span class="cell-mute">没有模型挂在这个槽位上</span>';
-          const claudeHtml = claude.length
-            ? `<div class="row-tight slot-claude">${claude.map((n) => `<span class="tag tag-mute" title="claude 兼容名，落到同一个槽位">${esc(n)}</span>`).join('')}</div>`
+          // 指纹：tools/qimei_trace.py 的数字指纹比对（LDA+重排+温度校准），
+          // 回答的是「这个槽位背后到底是哪个具体版本」；probe 的「上游回显」只是网关内部代号
+          // （deepseek-v4.1-flash-h20 这种，h20 是显卡），不是版本号 —— 两个都留着，但主次分明。
+          const fph = (list.find((x) => x.fingerprint) || {}).fingerprint;
+          const fpConf = fph ? (fph.confidence || 0) : 0;
+          const fpPct = (100 * fpConf).toFixed(1);
+          const fpLow = !!(fph && fph.model && fpConf < 0.6);     // <60% 标「存疑」
+          const fpTitle = fph && fph.model
+            ? `数字指纹比对 · ${fph.model} · 置信度 ${(100 * fpConf).toFixed(2)}% · ${fph.samples || 0} 题 · ${fph.at || ''}`
             : '';
-          return `<div class="slot">
+          const fpTag = fph && fph.model
+            ? `<span class="tag ${fpLow ? 'tag-warn' : (fpConf >= 0.9 ? 'tag-ok' : 'tag-idle')}" title="${esc(fpTitle)}">置信度 ${fpPct}%${fpLow ? ' · 存疑' : ''}</span>`
+            : '<span class="tag tag-idle" title="还没做过数字指纹比对（槽位探测后会自动跑）">置信度未测</span>';
+          // 存疑的卡左侧加一条琥珀竖条（.slot.is-fp-low），其余卡不加色条
+          const slotCls = (fph && fph.model && fpLow) ? ' is-fp-low' : '';
+          return `<div class="slot${slotCls}">
             <div class="slot-head">
               <span class="slot-name">${esc(slot)}</span>
-              ${when}
-              <span class="micro" style="margin-left:auto">${ids.length} 个模型名${claude.length ? ` · ${claude.length} 个兼容名` : ''}</span>
+              <span class="slot-tail">${fpTag}</span>
             </div>
-            <div class="slot-row">
-              <span class="micro slot-label">真实模型</span>
-              ${real}
-            </div>
-            <div class="slot-row">
-              <span class="micro slot-label">路由名</span>
-              <div class="row-tight">${routeChips}</div>
-            </div>
-            ${claudeHtml}
+            <div class="slot-fp">${fph && fph.model
+              ? `<span class="slot-fp-model mono" title="${esc(fpTitle)}">${esc(fph.model)}</span>`
+              : '<span class="cell-mute">指纹未测</span>'}</div>
+            <div class="slot-meta">真实模型  ${real}</div>
+            ${when ? `<div class="slot-when">${when}</div>` : ''}
           </div>`;
         }).join('')}
       </div>`);
@@ -165,11 +173,11 @@ export default {
       const table = h(`<div class="tbl-wrap">
         <table class="tbl is-models">
           <thead><tr>
-            <th style="width:21%">模型</th><th style="width:12%">槽位</th>
-            <th style="width:17%">真实模型</th>
+            <th style="width:24%">模型</th>
+            <th style="width:22%">指纹判定</th>
             <th style="width:14%">能力</th>
             <th class="r" style="width:7%">上下文</th><th class="r" style="width:8%">输出上限</th>
-            <th style="width:21%">别名</th>
+            <th style="width:25%">别名</th>
           </tr></thead>
           <tbody>
             ${rowGroups.map(({ first: m, others }) => {
@@ -187,17 +195,28 @@ export default {
               const dn = m.display_name || m.name || '';
               const desc = [m.description].concat(others.map((o) => o.description)).filter(Boolean).join(' / ');
               const hit = m.marvis_slot ? probeMap.get(m.marvis_slot) : null;
-              const realCell = !hit
-                ? '<span class="cell-mute">未探测</span>'
-                : (hit.ok
-                  ? `<span class="mono${hit.odd ? ' cell-mute' : ''}" title="${esc(`响应头：${hit.actual_model || '—'} · 探于 ${m.probed_at || '—'}`)}">${esc(hit.body_model || hit.actual_model || '（上游没报名字）')}</span>`
-                  : '<span class="cell-bad">探测失败</span>');
+              const f = m.fingerprint;
+              let realCell;
+              if (f && f.model) {
+                const low = (f.confidence || 0) < 0.6;
+                const fpTitle = `数字指纹比对 · ${f.model} · 置信度 ${(100 * (f.confidence || 0)).toFixed(2)}% · ${f.samples || 0} 题 · ${f.at || ''}`;
+                const echo = hit && hit.ok ? ` · 回显 ${hit.body_model || hit.actual_model || '—'}` : '';
+                realCell = `<span class="mono" title="${esc(fpTitle + echo)}">${esc(f.model)}</span>`
+                  + `<div class="cell-note" title="${esc(fpTitle + echo)}">置信度 ${(100 * (f.confidence || 0)).toFixed(1)}%${low ? ' · 存疑' : ''}</div>`;
+              } else if (!hit) {
+                realCell = '<span class="cell-mute">未探测</span>';
+              } else if (hit.ok) {
+                realCell = `<span class="mono${hit.odd ? ' cell-mute' : ''}" title="${esc(`响应头：${hit.actual_model || '—'} · 探于 ${m.probed_at || '—'}`)}">${esc(hit.body_model || hit.actual_model || '（上游没报名字）')}</span>`;
+              } else {
+                realCell = '<span class="cell-bad">探测失败</span>';
+              }
               return `<tr>
                 <td>
                   <div class="cell-strong mono nowrap">${esc(m.id)}</div>
                   ${dn ? `<div class="cell-note" title="${esc(desc)}">${esc(dn)}</div>` : ''}
+                  ${(m.marvis_slot && m.marvis_slot !== m.id)
+                    ? `<div class="cell-note cell-mute" title="上游槽位">→ ${esc(m.marvis_slot)}</div>` : ''}
                 </td>
-                <td class="nowrap mono cell-mute">${esc(m.marvis_slot || '—')}</td>
                 <td class="nowrap">${realCell}</td>
                 <td class="cell-caps">${capHtml || '<span class="cell-mute">—</span>'}</td>
                 <td class="r">${esc(fmtCompact(m.context_window))}</td>
@@ -227,11 +246,14 @@ export default {
         root.appendChild(h(`<div class="slot-hidden-note">
           另有 ${hiddenSlots.length} 个槽位没挂任何模型名（${hiddenSlots.map((n) => esc(n)).join('、')}），不在 /v1/models 里，也不在这里列卡片。</div>`));
       }
-      root.appendChild(h(`<div class="shead">
-        <span class="shead-label">模型清单</span><span class="shead-rule"></span>
-        <span class="shead-meta">GET /v1/models</span>
-      </div>`));
-      root.appendChild(table);
+      const listCard = h(`<div class="list-card">
+        <div class="list-head">
+          <span class="list-head-title">模型清单</span>
+          <span class="list-head-meta">GET /v1/models</span>
+        </div>
+      </div>`);
+      listCard.appendChild(table);
+      root.appendChild(listCard);
 
       probeBtn.addEventListener('click', async () => {
         probeBtn.disabled = true;
