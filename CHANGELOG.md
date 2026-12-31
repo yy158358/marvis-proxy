@@ -1,3 +1,22 @@
+## 0.4.8 — 2026-12-31
+
+**修复：云端换指纹没反应、pure 票内 Q36 与请求头不一致、Windows 找不到原生库、设备码授权点不了、1214 模板缺失**
+
+### 修复
+
+- **账号池详情 ⟳「云端换指纹」点了没反应**：`accounts.js` 里这个按钮原本没有点击监听（只有铅笔按钮有）。补上 → `POST /admin/accounts/<id>/rotate_qimei`；点击后立刻 toast「正在云端产指纹，约 30 秒…」、图标转圈，完成后再 toast 新指纹首尾几位。
+- **pure 通道票内 qimei 与请求头不是同一个**：`_mint_pure` 原先票内优先用全局 `config.marvis_qimei36`；现在以调用方传入的 qimei（账号级、和请求头同一枚）优先，没传才回退全局 → 头票同值。
+- **Windows 上找不到 Marvis 原生库**（装了客户端也报缺）：`autoconfig._marvis_app_dirs` 的扫描从「C–J 盘 `Program Files\Tencent\Marvis\Application\<ver>\win32-native`」扩到：全盘符 `Program Files` / `Program Files (x86)`、`%LOCALAPPDATA%`/`%APPDATA%`/`%ProgramData%` 下的安装位置、注册表卸载项（InstallLocation / DisplayIcon），并在候选根目录下最多下探 4 层找 `win32-native` 或直接含 `qimei.dll` 的目录；`qimei_cloud.find_local_native()` 改为复用这套。
+- **GitHub 设备码授权按钮点不了**：老 `config.json` 没有 `github_oauth_client_id` → 前端按 `/admin/github/status` 的 `client_id` 把按钮禁用了（且静默）。`github_device` / `github_oauth` 加 `DEFAULT_CLIENT_ID` 兜底；真缺时页面会给出提示。
+- **模型里没有新加的 1214**：`models.json` 里有 `deepseek-v4-flash-official`（DeepSeek-V4.1-Flash-1214 视觉），但 `models.example.json` 模板漏了 → 新装/升级补不到。已补进模板。
+- **手机端「一键探测」结果气泡被底部导航挡住**：窄屏 `bottom: 18px` → `calc(72px + env(safe-area-inset-bottom, 0px))`。
+
+### 其它
+
+- **`config.json` 升级改成增量合并**（`serve.py::_ensure_config`，与 models 同一套规则）：模板新增的键自动补、用户已有的值（含空串）不覆盖、用户删过的键记 `_removed` 不再补回、写前备份 `config.json.bak.<时间>`；只在模板键集合变化时写盘。
+- 注释/文档改符合现状：`uskey_pure.py` 不是 PUBLIC_STUB 骨架（仓库里就是完整实现）；Windows 默认顺序 `pure` → `official`（official 票内 qimei 恒为本机值，只作兜底），POSIX 顺序不变（`local` → `pure` → …）；README 补 config 增量合并说明。
+- 新增 `tools/tests/config_merge_test.py`（7 个用例）并接进 CI。
+
 ## 0.4.7 — 2026-12-31
 
 **控制台 04D「Bento Lime」主题改版 + 模型指纹置信度**
