@@ -41,8 +41,8 @@ APPKEY_FILE = "marvis_appkey.txt"
 # 这是官方客户端使用的值，不是密码，但也不应该被硬编码成唯一来源。
 FALLBACK_APPKEY = "0WIN06Y06DKV1IUQ"
 
-# 客户端安装根目录的候选盘符
-_DRIVES = "CDEFGHIJ"
+# 客户端安装根目录的候选盘符（全盘符；原来只扫 C-J，装在别的盘就找不到）
+_DRIVES = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 # node 可执行文件的候选位置。
 # 现实情况：很多机器上并没有系统级安装的 Node.js，但 node 会作为**其他软件的
@@ -85,23 +85,129 @@ def _log(msg):
     sys.stderr.flush()
 
 
-def _marvis_app_dirs():
-    """列出所有 <盘>:\\Program Files\\Tencent\\Marvis\\Application\\<ver>\\win32-native。"""
+def _reg_str(key, name):
+    try:
+        import winreg
+        v, _ = winreg.QueryValueEx(key, name)
+        return str(v or "")
+    except Exception:
+        return ""
+
+
+def _registry_marvis_dirs():
+    """Windows 注册表卸载项里 Marvis 的安装位置（InstallLocation / DisplayIcon）。"""
+    try:
+        import winreg
+    except Exception:
+        return []
     out = []
+    keys = (
+        (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+    )
+    for hive, path in keys:
+        try:
+            key = winreg.OpenKey(hive, path)
+        except OSError:
+            continue
+        try:
+            i = 0
+            while True:
+                try:
+                    sub = winreg.EnumKey(key, i)
+                    i += 1
+                except OSError:
+                    break
+                try:
+                    sk = winreg.OpenKey(key, sub)
+                except OSError:
+                    continue
+                try:
+                    if "marvis" not in (_reg_str(sk, "DisplayName") or "").lower():
+                        continue
+                    for v in ("InstallLocation", "DisplayIcon"):
+                        raw = _reg_str(sk, v).strip().strip('"')
+                        if not raw:
+                            continue
+                        cand = raw.split(",")[0].strip().strip('"')
+                        d = cand if os.path.isdir(cand) else os.path.dirname(cand)
+                        if d and os.path.isdir(d) and d not in out:
+                            out.append(d)
+                finally:
+                    try:
+                        winreg.CloseKey(sk)
+                    except Exception:
+                        pass
+        finally:
+            try:
+                winreg.CloseKey(key)
+            except Exception:
+                pass
+    return out
+
+
+def _marvis_roots():
+    """可能装着 Marvis 客户端的根目录（只留存在的）。
+
+    来源：环境变量 MARVIS_OFFICIAL_NATIVE / MARVIS_NATIVE_DIR、各盘 Program Files
+    下的 Tencent\\Marvis*、每用户安装（%LOCALAPPDATA%\\Programs\\Marvis 等）、
+    %ProgramData%\\Tencent\\Marvis、Windows 注册表卸载项。
+    """
+    roots = []
+
+    def add(p):
+        if not p:
+            return
+        try:
+            p = os.path.abspath(os.path.expanduser(str(p).strip().strip('"')))
+        except Exception:
+            return
+        if os.path.isdir(p) and p not in roots:
+            roots.append(p)
+
+    for env in ("MARVIS_OFFICIAL_NATIVE", "MARVIS_NATIVE_DIR"):
+        raw = (os.environ.get(env) or "").strip()
+        if raw:
+            for part in raw.split(os.pathsep):
+                add(part)
     for d in _DRIVES:
         for sub in ("Program Files", "Program Files (x86)"):
-            app = os.path.join("%s:/%s" % (d, sub), "Tencent", "Marvis", "Application")
-            app = app.replace("/", os.sep)
-            if not os.path.isdir(app):
+            base = os.path.join("%s:%s" % (d, os.sep), sub, "Tencent")
+            add(os.path.join(base, "Marvis"))
+            add(os.path.join(base, "MarvisData"))
+    for env in ("LOCALAPPDATA", "APPDATA"):
+        b = (os.environ.get(env) or "").strip()
+        if b:
+            add(os.path.join(b, "Programs", "Marvis"))
+            add(os.path.join(b, "Tencent", "Marvis"))
+    pd = (os.environ.get("ProgramData") or os.environ.get("PROGRAMDATA") or "").strip()
+    if pd:
+        add(os.path.join(pd, "Tencent", "Marvis"))
+    for p in _registry_marvis_dirs():
+        add(p)
+    return roots
+
+
+def _marvis_app_dirs():
+    """列出本机 Marvis 客户端里存放官方原生库的目录（win32-native）。
+
+    不再写死 `<盘>:\\Program Files\\Tencent\\Marvis\\Application\\<ver>\\win32-native`：
+    在 _marvis_roots() 的每个根目录下最多下探 4 层，找名字是 `win32-native` 的目录，
+    也认直接含 qimei.dll 的目录（不同版本的目录层级不一样）。
+    """
+    out = []
+    for root in _marvis_roots():
+        for dirpath, dirnames, filenames in os.walk(root):
+            depth = dirpath[len(root):].count(os.sep)
+            if depth >= 4:
+                dirnames[:] = []
                 continue
-            try:
-                versions = sorted(os.listdir(app), reverse=True)
-            except OSError:
-                continue
-            for v in versions:
-                native = os.path.join(app, v, "win32-native")
-                if os.path.isdir(native):
-                    out.append(native)
+            if os.path.basename(dirpath).lower() == "win32-native" or \
+                    "qimei.dll" in {f.lower() for f in filenames}:
+                if dirpath not in out:
+                    out.append(dirpath)
+    out.sort(reverse=True)      # 新版版本目录优先（字符串倒序，跟原来一致）
     return out
 
 

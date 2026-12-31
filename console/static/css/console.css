@@ -1314,13 +1314,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 @keyframes bubble-out { to { opacity: 0; transform: translateY(-4px) scale(0.97); } }
 
-/* 窄屏：列表头到第一行之间没有空档，气泡落到屏底居中当零阻滞提示 */
+/* 窄屏：列表头到第一行之间没有空档，气泡落到屏底居中当零阻滞提示。
+   手机端底部有固定导航（.nav，约 55px 高），气泡要抬到它上面，别被挡住。 */
 @media (max-width: 720px) {
   .acc-probe-note {
     left: 12px !important;
     width: calc(100vw - 24px) !important;
     top: auto !important;
-    bottom: 18px;
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
   }
 }
 

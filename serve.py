@@ -508,6 +508,109 @@ def _ensure_models(config=None):
     return default
 
 
+def _ensure_config():
+    """把 config.example.json 里「新增的键」增量补进 config.json（跟 _ensure_models 同一套规则）。
+
+    只增不删、只补缺不覆盖：
+      · 用户已有的键（哪怕值是 ""）一律不动；
+      · 模板里删掉的键：用户那份保留，不主动删；
+      · 用户主动删过的键记进 `_removed`，以后不再补回来（`_known` 记上次模板的键集合）；
+      · 只在模板键集合变了（`_template` 哈希）时写一次；写前先备份 config.json.bak.<时间戳>。
+      · 以 `_` 开头的键都是这套机制的元数据（_template / _known / _removed）。
+    """
+    import hashlib, shutil, time
+    from core.cfgpath import config_file
+    default = config_file(ROOT)
+    tpl_path = os.path.join(ROOT, "config.example.json")
+    try:
+        with open(tpl_path, encoding="utf-8-sig") as f:
+            tpl = json.load(f)
+    except Exception as e:
+        print("读 config.example.json 失败，跳过模板合并：%s" % e)
+        return default
+    if not isinstance(tpl, dict):
+        return default
+
+    def keys_of(obj):
+        return sorted(str(k) for k in obj if not str(k).startswith("_"))
+
+    def tpl_hash(obj):
+        return hashlib.sha1("\n".join(keys_of(obj)).encode("utf-8")).hexdigest()[:16]
+
+    if not os.path.isfile(default):
+        cur = {k: v for k, v in tpl.items() if not str(k).startswith("_")}
+        cur["_template"] = tpl_hash(tpl)
+        cur["_known"] = keys_of(tpl)
+        cur["_removed"] = []
+        with open(default, "w", encoding="utf-8") as f:
+            json.dump(cur, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        print("config.json 不存在，已从 config.example.json 生成")
+        return default
+
+    try:
+        with open(default, encoding="utf-8-sig") as f:
+            cur = json.load(f)
+    except Exception as e:
+        print("读 config.json 失败，跳过模板合并：%s" % e)
+        return default
+    if not isinstance(cur, dict):
+        return default
+
+    cur_keys = set(keys_of(cur))
+    removed = [str(k) for k in (cur.get("_removed") or []) if isinstance(k, str)]
+    known_prev = [str(k) for k in (cur.get("_known") or []) if isinstance(k, str)]
+    changed = False
+    for k in known_prev:
+        if k and k not in cur_keys and k not in removed:
+            removed.append(k)
+            changed = True
+
+    tpl_keys = keys_of(tpl)
+    added = []
+    if cur.get("_template") != tpl_hash(tpl):
+        for k in tpl_keys:
+            if k not in cur_keys and k not in removed:
+                cur[k] = tpl[k]
+                added.append(k)
+                changed = True
+        cur["_template"] = tpl_hash(tpl)
+        changed = True
+    if list(cur.get("_known") or []) != tpl_keys:
+        cur["_known"] = tpl_keys
+        changed = True
+    if cur.get("_removed") != removed:
+        cur["_removed"] = removed
+        changed = True
+
+    if not changed:
+        return default
+
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    bak = default + ".bak." + stamp
+    n = 1
+    while os.path.exists(bak):
+        bak = "%s.bak.%s-%d" % (default, stamp, n)
+        n += 1
+    try:
+        shutil.copyfile(default, bak)
+        with open(default, "w", encoding="utf-8") as f:
+            json.dump(cur, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+    except Exception as e:
+        print("config.json 模板合并写回失败，保持原样：%s" % e)
+        return default
+    if added:
+        print("config.json 已补入模板新增的 %d 个配置项：%s（备份 %s）"
+              % (len(added), ", ".join(added), os.path.basename(bak)))
+    elif removed:
+        print("config.json 已记录 %d 个你删掉的配置项，升级不会再加回来（备份 %s）"
+              % (len(removed), os.path.basename(bak)))
+    else:
+        print("config.json 模板指纹已更新（备份 %s）" % os.path.basename(bak))
+    return default
+
+
 def load_models(config=None):
     """按 mtime 缓存：models.json 改了下次请求自动生效，不用重启。
     永远只读 ROOT/models.json；发行包里只有模板，用户的修改不会丢。"""
@@ -1669,6 +1772,7 @@ def _port_in_use(host, port):
 
 def main():
     log_path = setup_logging()
+    _ensure_config()
     _ensure_models()
     ctx = build_ctx()
     cfg = ctx["config"]

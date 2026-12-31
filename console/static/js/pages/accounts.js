@@ -154,6 +154,32 @@ document.addEventListener('click', (e) => {
   editQimei(a);
 });
 
+/* 详情弹窗里指纹旁的 ⟳：走云端（GitHub Actions）产一枚新 qimei36，约 30 秒 */
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.acc-q36-cloud');
+  if (!btn || btn.disabled) return;
+  const a = rowsCacheRef().find((x) => String(x.id) === String(btn.dataset.id));
+  if (!a) return;
+  btn.disabled = true;
+  btn.classList.add('is-busy');
+  const oldTitle = btn.title;
+  btn.title = '云端产指纹中…（约 30 秒）';
+  toast(`#${a.id} 正在云端产指纹，约 30 秒…`);
+  try {
+    const r = await api.post(`/admin/accounts/${a.id}/rotate_qimei`, {});
+    const q = r.qimei36 || '';
+    toast(`#${a.id} 云端换指纹成功：${q ? q.slice(0, 8) + '…' + q.slice(-4) : ''}`, 'good');
+    await reloadRef();
+    refreshOpenDetail();
+  } catch (err) {
+    toastError(err);
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('is-busy');
+    btn.title = oldTitle;
+  }
+});
+
 let probeCache = {};   // id -> {status, ms, actual_model, at, ok, msg}
 let rowsCacheRef = () => [];
 let reloadRef = () => {};
@@ -430,7 +456,7 @@ function cloudPanel() {
         const devBtn = box.querySelector('#cloud-dev');
         if (devBtn) devBtn.disabled = !(g.client_id || g.ok);
         if (!g.ok && !g.client_id) {
-          // 连 client_id 都没有：提示部署者去填
+          setMsg('未配置 github_oauth_client_id：请在 config.json 填上（OAuth App 还要勾 Enable Device Flow）', 'is-bad');
         }
       } catch (_) {}
     } catch (e) {

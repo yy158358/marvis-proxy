@@ -253,24 +253,38 @@ _NATIVE_PROBE = [
 
 
 def find_local_native():
-    """在本机找官方原生库目录（Windows 上装了 Marvis 客户端时才有）。返回 (dir, 缺失列表)。"""
+    """在本机找官方原生库目录（Windows 上装了 Marvis 客户端时才有）。返回 (dir, 缺失列表)。
+
+    候选目录顺序：环境变量 → autoconfig._marvis_app_dirs()（各盘 Program Files、
+    每用户安装、注册表、递归找 win32-native）→ 旧的 _NATIVE_PROBE 兜底。
+    """
     cands = []
+
+    def add(p):
+        if p and os.path.isdir(p) and p not in cands:
+            cands.append(p)
+
+    for env in ("MARVIS_OFFICIAL_NATIVE", "MARVIS_NATIVE_DIR"):
+        raw = (os.environ.get(env) or "").strip()
+        if raw:
+            for part in raw.split(os.pathsep):
+                add(part.strip().strip('"'))
+    try:
+        from cap import autoconfig as _ac
+        for p in _ac._marvis_app_dirs():
+            add(p)
+    except Exception:
+        pass
     for base in _NATIVE_PROBE:
         if not os.path.isdir(base):
             continue
         # <base>\<ver>\win32-native
         try:
             for v in sorted(os.listdir(base), reverse=True):
-                p = os.path.join(base, v, "win32-native")
-                if os.path.isdir(p):
-                    cands.append(p)
+                add(os.path.join(base, v, "win32-native"))
         except OSError:
             pass
-        cands.append(base)
-    for env in ("MARVIS_OFFICIAL_NATIVE", "MARVIS_NATIVE_DIR"):
-        raw = (os.environ.get(env) or "").strip()
-        if raw and os.path.isdir(raw):
-            cands.append(raw)
+        add(base)
     for d in cands:
         missing = [n for n in NATIVE_NEED if not os.path.isfile(os.path.join(d, n))]
         if not missing:

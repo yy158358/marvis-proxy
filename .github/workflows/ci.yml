@@ -94,6 +94,11 @@ jobs:
         # config.example.json 是用户拿到的模板；少一个键不会报错，只会静默失效。
         run: python3 tools/tests/config_keys_test.py
 
+      - name: config.json 模板合并（补缺不覆盖 / 记删除 / 幂等）
+        # 升级时模板新增的键要补进用户 config.json，但不能覆盖用户改过的值，
+        # 用户删掉的键也不能被模板塞回来。
+        run: python3 tools/tests/config_merge_test.py
+
       - name: 隐私防线（真实指纹 / 令牌不得入库）
         run: python3 tools/tests/privacy_test.py
 

@@ -41,6 +41,26 @@
       ]
     },
     {
+      "name": "deepseek-v4-flash-official",
+      "slot": "deepseek-v4-flash-official",
+      "desc": "老名字 deepseek-v4-flash 被官方路由到最新的 V4.1 Flash 1214 版；指纹实测 1214 置信度 99.98%（2026-12-31）",
+      "reasoning_budget": 512,
+      "caps": {
+        "text": true,
+        "image": true,
+        "tools": true,
+        "reasoning": true
+      },
+      "display": "DeepSeek-V4.1-Flash-1214（视觉）",
+      "context_window": 1000000,
+      "max_output_tokens": 32000,
+      "alts": [
+        "deepseek-v4.1-flash-1214",
+        "v4.1-flash-1214",
+        "v4-flash-1214"
+      ]
+    },
+    {
       "name": "deepseek-v4-flash-ga-260731",
       "slot": "hy3-preview-agent",
       "desc": "HY3 preview agent 档，带 reasoning（原 marvis-hy3）",

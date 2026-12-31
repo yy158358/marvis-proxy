@@ -150,7 +150,7 @@ curl http://127.0.0.1:8088/v1/responses \
 | Linux **aarch64** | 开箱可用 | `local`，同一套 .so |
 | Linux **x86_64** | 可用，需内核允许执行异构 ELF | `qemu`，包内自带静态 qemu 与 aarch64 glibc |
 | Docker（amd64 / arm64） | 可用 | 同上，镜像里已备好 |
-| Windows x86_64 | 可用（需本机装过官方客户端） | `official`：首次使用时从客户端自动复制官方原生二进制，由 `Official.exe` 常驻 worker 出票；`auto` 下 official 不可用会自动退到 `pure` |
+| Windows x86_64 | 可用（需本机装过官方客户端） | `pure` 默认首选（纯 Python，零依赖；票内 qimei 与请求头同值）；`official`：从客户端自动复制官方原生二进制、由 `Official.exe` 常驻 worker 出票（票内 qimei 恒为本机值，只作兜底） |
 | macOS / 32 位 ARM | **不支持** | 无可用通道 |
 
 不确定自己这台行不行，先跑体检：
@@ -219,7 +219,8 @@ MARVIS_QIMEI36=<36位十六进制> docker compose -f deploy/docker/docker-compos
 
 ## 配置
 
-`config.json` 每一项都有默认值，不填也能跑（首次启动按 `config.example.json` 生成）。常用的几项：
+`config.json` 每一项都有默认值，不填也能跑（首次启动按 `config.example.json` 生成）。
+升级时模板新增的键会自动补进去，你已有的值（哪怕空串）不会被覆盖，你删过的键不会再被塞回来，写前备份成 `config.json.bak.<时间>`。常用的几项：
 
 | 键 | 默认 | 说明 |
 |---|---|---|
@@ -229,7 +230,7 @@ MARVIS_QIMEI36=<36位十六进制> docker compose -f deploy/docker/docker-compos
 | `admin_token` | `""` | 管理令牌；留空时本机免鉴权 |
 | `marvis_qimei36` | `""` | 全局设备指纹（真值，由配置文件传入；源码/模板不写死）；某个账号的 `accounts.qimei36` 为空时回退到这里 |
 | `auto_qimei36` | `true` | 加号时从真值池（`data/qimei36_pool_pc.json` / `qimei36_pool.json`）自动分配一枚未占用的真值；池空则留空回退全局值 |
-| `uskey_backend` | `auto` | `auto` / `official` / `pure` / `local` / `qemu` / `phone`。`auto` 的顺序：Windows = `official` → `pure`（官方调用优先，纯 Python 兜底）；Linux/Android = `local` → `qemu` → `phone` → `official` → `pure` |
+| `uskey_backend` | `auto` | `auto` / `official` / `pure` / `local` / `qemu` / `phone`。`auto` 的顺序：Windows = `pure` → `official` → `local` → `qemu` → `phone`（默认先 `pure`：票内 qimei 就是传入的账号 qimei36，和请求头一致；`official` 的票内 qimei 恒为本机值 `config.marvis_qimei36`，只作兜底）；Linux/Android = `local` → `pure` → `qemu` → `phone` → `official` |
 | `shim_dir` | `""` | 垫片目录，空 = 按候选顺序自动探测 |
 | `active_account_id` | `null` | 在岗账号；`null` = 用编号最小的启用号 |
 | `image_sizes` | `[512,768,1024,1280]` | 正方形生图允许的边长 |

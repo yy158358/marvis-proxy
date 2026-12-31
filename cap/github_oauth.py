@@ -24,10 +24,20 @@ _STATES = {}
 STATE_TTL = 600.0
 
 
+def _default_client_id():
+    """和 github_device 共用的公共 client_id 兜底（老配置没这一项时也能用设备码授权）。"""
+    try:
+        from cap.github_device import DEFAULT_CLIENT_ID
+        return DEFAULT_CLIENT_ID
+    except Exception:
+        return ""
+
+
 def _cfg(config=None):
     c = config or {}
     return {
-        "client_id": (c.get("github_oauth_client_id") or os.environ.get("GITHUB_OAUTH_CLIENT_ID") or "").strip(),
+        "client_id": (c.get("github_oauth_client_id") or os.environ.get("GITHUB_OAUTH_CLIENT_ID")
+                      or _default_client_id()).strip(),
         "client_secret": (c.get("github_oauth_client_secret") or os.environ.get("GITHUB_OAUTH_CLIENT_SECRET") or "").strip(),
         "redirect": (c.get("github_oauth_redirect") or "http://localhost:8088/admin/github/callback").strip(),
         "scope": (c.get("github_oauth_scope") or SCOPES).strip(),

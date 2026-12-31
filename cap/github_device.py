@@ -19,6 +19,10 @@ DEVICE_CODE_URL = "https://github.com/login/device/code"
 TOKEN_URL = "https://github.com/login/oauth/access_token"
 SCOPES = "repo workflow"
 
+# 作者注册的公共 OAuth App：Device Flow 只需要 client_id（公开标识，不需要 secret）。
+# config.json 里没填（比如老版本生成的配置）时用这个兜底，开箱即用。
+DEFAULT_CLIENT_ID = "Ov23lilUfbwhn8EQ3rsS"
+
 # 进行中的轮询：sid -> {device_code, interval, expires_at, next_at, client_id, client_secret}
 _SESSIONS = {}
 _TTL = 1800.0
@@ -27,7 +31,7 @@ _TTL = 1800.0
 def _cfg(config=None):
     c = config or {}
     return {
-        "client_id": (c.get("github_oauth_client_id") or os.environ.get("GITHUB_OAUTH_CLIENT_ID") or "").strip(),
+        "client_id": (c.get("github_oauth_client_id") or os.environ.get("GITHUB_OAUTH_CLIENT_ID") or DEFAULT_CLIENT_ID).strip(),
         "client_secret": (c.get("github_oauth_client_secret") or os.environ.get("GITHUB_OAUTH_CLIENT_SECRET") or "").strip(),
         "scope": (c.get("github_oauth_scope") or SCOPES).strip(),
     }

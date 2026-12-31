@@ -15,9 +15,8 @@ Beacon SDK 依据**设备侧材料**与**本次请求上下文**算出的不透�
    `tools/official_runtime/win32-native/`（首次出票自动复制，不需要手工干预）。
    `Official.exe` 是我们自写的极简宿主，随仓库分发。
 2. **pure**：`cap/uskey_pure.py`，纯 Python 实现，不加载 DLL、不需要 node。
-   218 精简票内固定嵌全局真值 `config.marvis_qimei36`（原机指纹），账号级 qimei36
-   只放请求头 MarvisExt.qimei36——与 official 票同一路数，实测 200。只有把账号指纹
-   也塞进票内时才会 403 / 4100404。
+   218 精简票内嵌的 qimei36 与请求头 MarvisExt.qimei36 用**同一枚**：即调用方传进来的
+   qimei（账号级 qimei36，没传才退回全局 config.marvis_qimei36），头和票一致。
 3. **local**：Android 的本机 `.so`（`cap/uskey_local.py` + `tools/bionic_shim/`），
    只在 POSIX 上可用。
 4. **qemu**：x86_64 Linux 上用 qemu-user 跑 aarch64 的 local 垫片（`cap/uskey_qemu.py`）。
@@ -26,8 +25,9 @@ Beacon SDK 依据**设备侧材料**与**本次请求上下文**算出的不透�
 （原 `ctypes`（beacon_wrapper.dll）与 `node`（beacon_napi.node + node.exe）两条
 Windows 通道已移除：实测不可用。）
 
-各通道缺资产时只会返回 ""，不抛异常。Windows 上只有 official 可用；在
-Android/Linux 上 official 不可用，按 local / qemu / phone / pure 的顺序兜底。
+各通道缺资产时只会返回 ""，不抛异常。Windows 上默认（auto）优先 pure：票内 qimei 用
+调用方传入的那枚、与请求头一致；official 的票内 qimei 恒为本机值（config.marvis_qimei36），
+只作兜底。POSIX 上是 local → pure → qemu → phone → official。
 
 ## 用法
 
@@ -45,10 +45,15 @@ import threading
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # ── 出票后端选择 ─────────────────────────────────────────────────────────────
-# auto   : 按 _AUTO_ORDER 依次试，任一成功即用（默认）：Windows 是 official → pure；
-#          POSIX 是 local → qemu → phone → official → pure
-# official: 官方调用方式（Official.exe 常驻 worker，Windows 唯一实测可用的通道）
-# pure   : 纯 Python（cap.uskey_pure），零依赖；Windows 上是 official 失败后的兜底
+# auto   : 按 _AUTO_ORDER 依次试，任一成功即用（默认）。
+#          **默认优先 pure（纯 Python）**：official 出票时票内两处 qimei 恒为本机值
+#          （config.marvis_qimei36 —— 官方 SDK 不认传进去的 A153/q36），会和请求头
+#          MarvisExt.qimei36（账号级 qimei36）对不上；pure 的票内 qimei 就是调用方
+#          传进来的那枚，头和票同一个值，而且零依赖（不需要原生库）。
+#            Windows：pure → official → local → qemu → phone
+#            POSIX  ：local → pure → qemu → phone → official
+# official: 官方调用方式（Official.exe 常驻 worker）—— 票内 qimei 恒本机值，只作兜底
+# pure   : 纯 Python（cap.uskey_pure），零依赖；默认首选
 # local  : 本机 .so（Android 版 libqimei，见 cap/uskey_local.py）
 # qemu   : x86_64 Linux 上用 qemu-user 跑 aarch64 的 local 垫片（cap/uskey_qemu.py）
 # phone  : 手机 bionic 垫片单跑（tools/bionic_shim/_mint_one.py）
@@ -65,11 +70,15 @@ _LOCAL_ERR = ""
 _LAST = {"official": None, "pure": None, "local": None, "qemu": None}
 
 # auto 模式的通道顺序（mint() 与 status() 共用这一份）。按平台各排一份：
-#   Windows：pure（纯 Python，不依赖原生库，首选）→ official（官方调用兜底）
-#             local/qemu/phone 是 Android/Linux 专属，Windows 上恒不可用，留在末尾只做占位。
-#   POSIX  ：local（真机 .so，票最接近客户端）→ pure（纯 Python 兜底）
-#             → qemu → phone → official（Android/Linux 上一般不可用）
-# 想固定某一条就把 uskey_backend 设成对应的通道名。
+#   Windows 上 **pure 打头** —— 原因就是票内 qimei：
+#     · official 出票：票内两处 qimei 恒为本机值 config.marvis_qimei36（官方 SDK 行为，
+#       与传进 common 的 A153/q36 无关）→ 和请求头里账号自己的 qimei36 对不上；
+#     · pure 出票：票内 qimei = 调用方传入的那枚（见 _mint_pure）→ 头票一致。
+#   所以 Windows 上默认优先 pure，official 只当兜底。
+#   POSIX 保持原顺序（local 真机 .so 票最接近客户端，pure 次之）。
+#   想固定某一条就把 uskey_backend 设成通道名。
+#   Windows：pure → official → local → qemu → phone（后三个 Windows 上恒不可用）
+#   POSIX  ：local → pure → qemu → phone → official
 if os.name == "nt":
     _AUTO_ORDER = ("pure", "official", "local", "qemu", "phone")
 else:
@@ -176,6 +185,10 @@ def _mint_official(bus_info, guid="", openid="", qimei=None):
     宿主是自写的 Official.exe（FileVersion 1.60.3800.108，随仓库分发），由
     tools/official_runtime/win32-native/ 下的官方 beacon SDK 现算；票内进程名/宿主
     版本与官方一致，上游认可（HTTP 200）。失败返回 ""。
+
+    注意：这里的票内两处 qimei 恒为本机值 config.marvis_qimei36（官方 SDK 不认传入的
+    A153/q36），和请求头的账号 qimei36 对不上 —— 所以默认顺序把 pure 放前面，
+    本通道只做兜底。
     """
     mod = _load_official()
     if mod is None or not mod.ready():
@@ -192,8 +205,8 @@ def _mint_official(bus_info, guid="", openid="", qimei=None):
 def _load_pure():
     """懒加载纯 Python 出票模块。失败返回 None 并记下原因。
 
-    公开版本里 cap/uskey_pure.py 是骨架（带 PUBLIC_STUB = True），能导入但没实现。
-    这种情况也按「不可用」处理，否则 status() 会误报 pure: True。
+    若被换成 `PUBLIC_STUB = True` 的骨架（能导入但没实现），也按「不可用」处理，
+    否则 status() 会误报 pure: True。
     """
     global _PURE, _PURE_ERR
     if _PURE is not None:
@@ -218,13 +231,9 @@ def _load_pure():
 def _mint_pure(bus_info, qimei=None):
     """纯 Python 通道：不加载任何 DLL，也不需要 node。失败返回 ""。
 
-    票内身份用全局 config.marvis_qimei36（原机真值 42321b…a612），账号级指纹只放
-    请求头 MarvisExt.qimei36。2026-12-29 实测：
-      · 票内=头=生成指纹            → 403 / 4100404（刷新 15B token、随机化尾 16B 也一样）
-      · 票内=原机真值、头=生成指纹  → 200（三枚生成值 + #12 的 f3dc，12/12）
-    解码 official 的 504 票（329 明文）也证实：官方 SDK 的票内两处 qimei 恒为本机
-    真值 42321…（与传入 common 的 A153/q36 无关），账号的生成指纹只出现在请求头。
-    即「票内原机真值 + 头部生成指纹」与 official 的实际行为一致，上游不要求二者相同。
+    票内 qimei 与请求头 MarvisExt.qimei36 用同一个值：调用方传入的 qimei（账号级
+    qimei36）优先；没传时才退回全局 config.marvis_qimei36（resolve_qimei36）。
+    这样 pure 出的票和同一请求的头永远对得上。
     """
     mod = _load_pure()
     if mod is None:
@@ -232,13 +241,13 @@ def _mint_pure(bus_info, qimei=None):
         return ""
     try:
         # 218 字节官方精简格式（352 字符 / 240B payload）。
-        tq = None
-        try:
-            tq = mod.resolve_qimei36() or None    # config.marvis_qimei36 / MARVIS_QIMEI36
-        except Exception:
-            tq = None
+        # 票内 qimei 与请求头用同一枚：调用方传入的 qimei 优先，没传才退回全局默认。
+        tq = qimei or None
         if not tq:
-            tq = qimei or None                    # 没配全局真值时退回账号指纹（老行为）
+            try:
+                tq = mod.resolve_qimei36() or None    # config.marvis_qimei36 / MARVIS_QIMEI36
+            except Exception:
+                tq = None
         if hasattr(mod, "mint_ticket_218"):
             t = mod.mint_ticket_218(bus_info, qimei36=tq)
         else:
@@ -394,8 +403,10 @@ def _note(name, ok):
 def mint(bus_info, guid="", openid="", login_type="6", timeout=10, qimei=None, skip=()):
     """按 bus_info 出一张票。失败返回 ""（调用方会报 503，不再退回随机 uskey）。
 
-    backend=auto 时按模块级 _AUTO_ORDER 依次试（official → local → qemu → phone →
-    pure）；backend 显式指定时只走那一条。Windows 上实际可用的是 official。
+    backend=auto 时按模块级 _AUTO_ORDER 依次试（Windows：pure → official → …；
+    POSIX：local → pure → …）；backend 显式指定时只走那一条。Windows 默认把 pure
+    排第一：票内 qimei 与请求头同一个值（见 _mint_pure）；official 的票内 qimei
+    恒为本机值，只作兜底。
 
     注意：出票依赖 bus_info / qimei，与 guid / openid / login_type 无关（实测），
     这三个参数保留只为兼容旧调用方。

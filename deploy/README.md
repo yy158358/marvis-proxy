@@ -44,7 +44,7 @@ MARVIS_QIMEI36=0123456789abcdef0123456789abcdef   # 换成你自己的值
 | `MARVIS_CONFIG` | `<repo>/config.json` | 配置文件路径。相对路径按仓库根解析。设了它以后，服务、`run.sh`、`install.sh`、入口脚本读写的都是这一份 |
 | `MARVIS_DATA_DIR` | `<repo>/data` | 数据目录（sqlite、生图产物、pid 文件）。入口脚本的 `data/.qemu` 也跟着它走 |
 | `MARVIS_SHIM_DIR` | 自动探测 | 垫片目录。顺序：配置里的 `shim_dir` → 本变量 → `/root/marvis-shim` → `~/.marvis-shim` → `<repo>/tools/bionic_shim` |
-| `MARVIS_USKEY_BACKEND` | 按架构 | `official` / `pure` / `local` / `qemu` / `phone`。留空时 aarch64→`local`、x86_64→`qemu`；Windows 为 `auto`（`official` → `pure`） |
+| `MARVIS_USKEY_BACKEND` | 按架构 | `official` / `pure` / `local` / `qemu` / `phone`。留空时 aarch64→`local`、x86_64→`qemu`；Windows 为 `auto`（`pure` → `official`） |
 | `MARVIS_HOST` / `MARVIS_PORT` | `0.0.0.0` / `8088` | 监听地址与端口（容器里默认全网卡，原生默认 `127.0.0.1`） |
 | `MARVIS_ADMIN_TOKEN` | 空 | 控制台管理口令。留空 = 仅本机可用（服务只监听回环时） |
 | `MARVIS_QEMU_BIN` / `MARVIS_QEMU_ROOTFS` | 随包 | 只在 `qemu` 通道用；填了就跳过随包文件 |

@@ -22,7 +22,7 @@
 
 Android 端的出票组件（`tools/bionic_shim/*.so`）已编译，**随仓库分发**。
 
-`cap/uskey_pure.py`（纯 Python 出票）在公开仓库里是**接口骨架**（`PUBLIC_STUB = True`），不含实现；本机工作副本为完整实现，票内只填 `qimei36` 真值（来自 `config.json` 的 `marvis_qimei36` 或调用参数），其余设备画像字段零占位（实测上游只认 qimei36 真值，零占位也能 200）。
+`cap/uskey_pure.py`（纯 Python 出票）是完整实现，含逆向得到的协议算法常量；不含任何真实设备指纹 —— 票内 qimei36 只取自 `config.json` 的 `marvis_qimei36` 或调用参数，其余设备画像字段零占位（实测上游只认 qimei36 真值，零占位也能 200）。
 
 ## 责任与合规
 
