@@ -1,3 +1,36 @@
+## 0.4.9 — 2027-01-01
+
+**文本护栏 hello_swap + 工具文本降级 + 控制台多项修复与优化**
+
+### 新增
+
+- **文本护栏 hello_swap**：上游 2027-01-01 起对 `system` 的判据收紧——只放行内容恰好是 `Hello`（大小写不敏感、前后空白可有）；其它 system 文本、没有 system、把内容挪进 user 一律 403 `4100406`。`sanitize.json` 的 `policy` 改为 `["rewrite","hello_swap"]`：把全部 system 内容并进一条 user 消息（套 `【系统设定 · 请严格遵守】` 封套），只留一条 `system=Hello`。四条前缀规则（agent / claude / kimi / helpful-assistant）保留作回落。
+- **护栏等级全局记忆**：`sanitize_plan` 新增 `__global__` 指纹，`recall` 取「本指纹等级」和「全局等级」的较大者，`remember` 只升不降；新 system 文本第一次就走对等级，不用先吃一次 403。`/admin/sanitize` 返回 `global_level`。
+- **护栏探针**：`admin.guard_probe()` 发一条普通 system 的最小请求——200 说明上游放行，清空策略记忆（回 level 0，拿回 system 语义）；403 `4100406` 保持现状。`serve.py` 的清理线程按 `guard_probe_interval_seconds`（默认 1800，启动后 120s 首跑，`guard_probe_auto` 可关）定时跑；新增 `tools/guard_probe.py` CLI（`--system/--bisect/--matrix/--level/--role`）。
+- **工具文本降级（恢复 Agent 工具调用）**：上游对非空 `tools` 字段一律 403 `4100406`。`inject_tools_text()` 把 tools 的 JSON Schema 文本插成紧跟 system 的 user 消息，模型按 `<tool_call>{...}</tool_call>`（或 DeepSeek DSML 标记）回文本，代理再拆回 `tool_calls`；`tools` / `tool_choice` / `parallel_tool_calls` 不再发上游。解析认 `<tool_call>`、DSML（全角/半角竖线都认、`string="false"` 按 JSON 解）、裸 JSON，另有 `### 工具名`+```json 代码块、`[工具] 名称`+行式参数两种兜底；流式用 `_stream_chunks_tools()` 门控 content（`unknown`→`text`/`tool`），文本真流式、工具调用攒到流尾发 `delta.tool_calls`；`/v1/messages` 在 tools 降级下先聚合再拆回。
+- **模型页「置信度检测」独立按钮**：`POST /admin/models/trace` 立刻跑一轮模型指纹比对（不看 `qimei_trace_auto` 和间隔），槽位取上次探测「通」的那些，没有就按 models.json 全测；进度看 `/health` 的 `qimei_trace`。「重新探测」不再顺带触发置信度检测。
+- **日志页出票后端热切**：`POST /admin/uskey/backend` 写 `config.uskey_backend` 并调 `uskey.set_backend()`，当前进程立即生效；页面「后端」卡片是自定义下拉菜单（点一下在下方展开，不用系统选择器），只列本机可用通道 + `auto`。
+- **云端产指纹「使用说明」**：账号池页标题旁的「使用说明」弹窗分三段折叠——方式 A 设备码授权 4 步、方式 B 手动建 GitHub PAT 5 步（含 Contents / Workflows / Actions / Administration 权限说明）、「仓库怎么来」二选一。
+
+### 修复
+
+- **槽位探测 / 账号探活 / 模型置信度检测全 403 `4100406`**：这三条直连上游的请求没有 `system=Hello`（上游现在只放行这一种 system）。`chat.probe_slot`、`chat.probe`、`_qimei_trace_worker`、`tools/qimei_trace.py` 全部补上 → 槽位探测 9/9 通、置信度检测恢复正常。
+- **请求体不是 JSON 对象时回 500**：`_body()` 只判「是不是合法 JSON」，`[]` / `"abc"` / `123` 也通过，下一层 `.get` 抛异常被兜成 500。现在非对象直接 400 `invalid_body`（OpenAI 与 Anthropic 两种错误体都按各自形状）。
+- **账号 id 不是数字时回 500**：`POST /admin/accounts/<非数字>/<action>` 现在 400「账号 id 要是数字」。
+- **控制台可读性**：`--ink-3`/`--ink-4` 加深（白底 3.16/2.15:1 → 5.6/4.9:1）；28 处 10px 小字提到 11px；表格时间列加 `tabular-nums`。
+- **手机底栏 7 项 → 5 项**：概览 / 账号池 / 用量 / Agent / 「更多」；「更多」从居中弹窗改为**右下角小框**（从下升起、点外部或 Esc 关闭、路由变化收起、当前页高亮），主题色纸白底 + 荧光黄绿强调。
+- **手机提示条断行**：概览设备提示的两个要点各占一行，冒号不再掉到行首。
+- **密钥页「已启用」注释**重复数字 → 显示「全部启用」。
+- **模型页槽位卡手机太占地方**：内边距/间距/字号收一档，「真实模型」与耗时并成一行（一屏从 1 张变 2 张）。
+- **`qimei_cloud` 文案**：「可直接出票」→「可直接出 qimei36」（这一块是云端产指纹，不是 uskey 出票）；qimei_cloud.py 头部配置说明的默认仓库/workflow 名改成实情。
+- **注释与实现对齐**：`core/pool.py`（4100404 风控会切号重试是「不自动换号」的例外；并发打满报 429 不是 503）、`serve.py` 文件头与 `require_admin`（监听地址看 config.host，不写死 127.0.0.1；admin_token 为空 = 完全不鉴权）、`api/admin.py` 路由规则文案、`api/keys.py`（粘性身份种子已随手动选号失效）、`cap/autoconfig.py`（qimei36 唯一存放位置是 config.json，appKey 才是 data/marvis_appkey.txt）、`cap/uskey.py`（pure 只是 Windows 首选）、`api/anthropic.py`（haiku 兜底槽位不在 models.json、会 404，改走 main-auto）、`core/risk.py`（`risk_rotate_channel` 仍在用，被删的是 `risk_rotate_qimei`/`risk_rotate_wait_sec`）、`api/openai.py` 头补 images 端点；删掉无人引用的 `cap/guard.MAX_LEVEL`。
+- **uskey 移除 phone 通道**：它不读 qimei36（票内 qimei 与请求头对不上），`BACKENDS` / `_AUTO_ORDER` / `status()` / `mint()` 里的 phone 分支全删；POSIX 顺序变成 `local → pure → qemu → official`；README / deploy/README / THIRD-PARTY 同步。同时改正 qemu 的说明（只在 x86_64 Linux 上用 qemu-user 跑 aarch64 `mint_uk`）。
+
+### 其它
+
+- 新增单测：`tools/tests/guard_test.py`、`guard_probe_test.py`、`tool_text_test.py`、`input_validation_test.py`，并接进 CI；`config.json` 升级合并自动补 `guard_probe_auto` / `guard_probe_interval_seconds`。
+- 之前一度加过的「紧凑工具文本」（`tool_text_compact`）已整体删除：它的排版会被模型当输出模板模仿（`### 工具名`、`[工具] 名称`），改为只用 JSON Schema 文本 + 上述两种兜底解析。
+
 ## 0.4.8 — 2026-12-31
 
 **修复：云端换指纹没反应、pure 票内 Q36 与请求头不一致、Windows 找不到原生库、设备码授权点不了、1214 模板缺失**
