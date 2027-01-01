@@ -21,6 +21,10 @@ os.chdir(ROOT)
 
 import serve  # noqa: E402
 
+# CI 干净 checkout 里没有 models.json（本地文件、不进仓库），do_POST 开头会调
+# refresh_models() 读它。这里换成桩，让测试不依赖工作区里的本地文件。
+serve.refresh_models = lambda ctx: ctx.get("models")
+
 
 def _handler(path, body=b"", admin_token=""):
     """极简 Handler 桩：只够 do_POST 走到解析 / 响应那一步，_json 换成记录器。"""
