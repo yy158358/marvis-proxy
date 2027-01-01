@@ -1,15 +1,38 @@
 {
-  "_说明": "文本护栏规则（热加载，改完下一次请求生效）。上游对 system 开头的身份声明做拦截，命中即 403 code=4100406。policy 是兜底策略序列，level 越高越激进：0=只跑规则、1=注 U+2060、2=加前缀、3=system 降级为 user。",
-  "policy": ["rewrite", "inject_joiner", "prepend", "degrade"],
+  "_说明": "文本护栏规则（mtime 热加载，改完下一次请求生效）。2027-01-01 01:45 实测：上游现在只放行 system 内容恰好是 Hello（大小写不敏感、前后空白可有）的请求；其它 system 文本、没有 system、两条 system、把内容挪进 user，一律 403 code=4100406。policy 按序取前 level+1 步：0=只跑规则，1=run rewrite + hello_swap（把 system 内容并进 user，只留一条 system=Hello）。",
+  "policy": ["rewrite", "hello_swap"],
   "rules": [
     {
-      "id": "ds-agent-powered-by",
+      "id": "agent-prefix",
       "scope": "system",
       "where": "start",
-      "pattern": "(?i)you\\s+are\\s+an?\\s+ai\\s+agent\\s+powered\\s+by\\s+deepseek",
-      "replace": "You are an AI agent served by DeepSeek",
-      "action": "rewrite",
-      "_依据": "实测：动词只有 powered by 被拦（built/created/served/backed 等 13 种全放行）；品牌只有 DeepSeek 系被拦；只匹配 system 开头（偏移 8 以后全放行）"
+      "pattern": "(?i)^\\s*you\\s+are\\s+an\\s+ai\\s+agent",
+      "replace": "This assistant is an AI agent",
+      "_依据": "2026-12-31 实测：system 开头 You are an AI\\s+agent 即 403（大小写不敏感、前缀匹配无词边界、双空格也命中）；与动词、品牌无关。同句放 user/assistant/tool 当时不拦。替换值以 This 开头，避开前缀判据。2027-01-01 01:45 起上游更严（只放行 system=Hello），本规则留作回落用。"
+    },
+    {
+      "id": "claude-prefix",
+      "scope": "system",
+      "where": "start",
+      "pattern": "(?i)^\\s*you\\s+are\\s+claude",
+      "replace": "This assistant is Claude",
+      "_依据": "2026-12-31 实测：system 开头 You are Claude / ClaudeX / Claude Code → 403；You are a Claude. → 200（多冠词不匹配）。品牌矩阵 66 发里 Claude 与 Kimi 命中。"
+    },
+    {
+      "id": "kimi-prefix",
+      "scope": "system",
+      "where": "start",
+      "pattern": "(?i)^\\s*you\\s+are\\s+kimi",
+      "replace": "This assistant is Kimi",
+      "_依据": "2026-12-31 品牌矩阵（66 发）实测：You are Kimi. / KIMI / kimi → 403；其它 20 个品牌都 200。"
+    },
+    {
+      "id": "helpful-assistant-prefix",
+      "scope": "system",
+      "where": "start",
+      "pattern": "(?i)^\\s*you\\s+are\\s+a\\s+helpful\\s+assistant",
+      "replace": "This assistant is a helpful assistant",
+      "_依据": "2026-12-31 实测：You are a helpful assistant → 403（前缀二分到 27 字）；helpful AI assistant / helpful and harmless assistant / helpful bot 都 200。"
     }
   ]
 }

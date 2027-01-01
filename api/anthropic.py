@@ -2,8 +2,9 @@
 """Anthropic Messages 适配层：让 Claude Code 这类只说 Anthropic 协议的客户端能用。
 
 映射要点：
-  · claude-haiku* → flash 槽位（Claude Code 拿 haiku 跑后台小任务，缺档会 400）
-  · claude-sonnet* / claude-opus* → main-auto
+  · 先查 models.json 的 claude_aliases（claude-sonnet* / claude-opus* / claude-haiku* 都在里面）
+  · 别名没命中的兜底：名字带 haiku / claude 的走 main-auto（不在 models.json 里的槽位名不存在了，
+    曾写过 deepseek-v4-flash-external，实测会 404）
   · tools / tool_use / tool_result 与 OpenAI function 互转
   · 流式：OpenAI chunk → Anthropic 的 message_start / content_block_* / message_delta / message_stop
 """
@@ -31,7 +32,9 @@ def resolve_claude(models, name):
             return a["slot"], name
     low = name.lower()
     if "haiku" in low:
-        return "deepseek-v4-flash-external", name
+        # deepseek-v4-flash-external 这个槽位名不在 models.json 里（实测 404）；
+        # 与 claude_aliases 里的 haiku 条目一致，兜底走 main-auto（flash 槽位）
+        return "main-auto", name
     if "claude" in low:
         return "main-auto", name
     # 也允许直接用 marvis-* 别名或槽位名
@@ -298,6 +301,30 @@ def messages(ctx, body, client_key="", t0=None):
         return ("json", to_anthropic(obj, name, est, with_thinking=bool(body.get("thinking"))))
 
     _, _name, _slot, acc, resp, meta = result
+    if O._tools_fallback_on():
+        # tools 文本降级下，上游流里是 <tool_call> / DSML 文本（不是 tool_calls 增量）。
+        # anthropic 的 stream_events 不会解析这个，所以这里先聚合整段、拆成 tool_calls，
+        # 再编成 SSE 交给 stream_events（代价是 anthropic 的 tools 流式非真流式）。
+        try:
+            parts = []
+            for kind, data in chat_cap.iter_sse(resp):
+                if kind == "data":
+                    parts.append("data: " + data + "\n\n")
+                elif kind == "done":
+                    parts.append("data: [DONE]\n\n")
+                    break
+            try:
+                resp.close()
+            except Exception:
+                pass
+            obj = O.aggregate_sse("".join(parts))
+            O.apply_tool_text_result(obj)
+            obj.setdefault("id", "chatcmpl-" + uuid.uuid4().hex[:24])
+            obj.setdefault("created", int(time.time()))
+            obj["model"] = name
+            resp = O._SSEResp(O.completion_to_sse(obj))
+        except Exception:
+            resp = O._SSEResp([])
     return ("stream", stream_events(ctx, name, acc, resp, est, _slot, t0,
                                     with_thinking=bool(body.get("thinking"))))
 

@@ -84,5 +84,7 @@
   "auto_qimei36_cloud": true,
   "risk_rotate_channel": true,
   "qimei_trace_auto": true,
+  "guard_probe_auto": true,
+  "guard_probe_interval_seconds": 1800,
   "qimei_trace_interval_hours": 24
 }

@@ -33,6 +33,10 @@ let cleanup = null;      // 当前页面的清理函数
 
 /* ---------------- 导航 ---------------- */
 
+// 手机底栏只放 4 个主入口 + 「更多」；其余（图片/密钥/日志）收进「更多」弹窗。
+// 桌面侧栏照旧显示全部 7 项。
+const MOBILE_PRIMARY = ['overview', 'accounts', 'usage', 'agent'];
+
 function buildNav() {
   nav.innerHTML = '';
   ROUTES.forEach((r) => {
@@ -42,16 +46,77 @@ function buildNav() {
         <span class="nav-en">${esc(r.en)}</span>
       </a>`
     );
+    if (!MOBILE_PRIMARY.includes(r.id)) a.classList.add('nav-more-item');
     nav.appendChild(a);
   });
+  const more = h(`<button class="nav-item nav-more" type="button" id="nav-more" aria-haspopup="dialog">
+      <span class="nav-label">更多</span>
+    </button>`);
+  more.addEventListener('click', openMore);
+  nav.appendChild(more);
+}
+
+let morePop = null;
+let morePopHide = null;
+
+function closeMore() {
+  if (!morePop) return;
+  const el = morePop;
+  morePop = null;
+  document.removeEventListener('pointerdown', morePopHide, true);
+  document.removeEventListener('keydown', morePopKey, true);
+  morePopHide = null;
+  el.classList.remove('is-open');
+  setTimeout(() => el.remove(), 220);
+}
+
+function morePopKey(e) {
+  if (e.key === 'Escape') closeMore();
+}
+
+/* 手机底栏「更多」：从右下角升起的小框（不用居中弹窗），同主题色 */
+function openMore() {
+  if (morePop) { closeMore(); return; }
+  const pop = h(`<div class="more-pop" role="menu" aria-label="更多"></div>`);
+  const cur = routeId();
+  ROUTES.filter((r) => !MOBILE_PRIMARY.includes(r.id)).forEach((r) => {
+    const a = h(
+      `<a class="more-pop-item${r.id === cur ? ' is-cur' : ''}" href="#/${r.id}" role="menuitem" data-route="${r.id}">
+        <span class="more-pop-label">${esc(r.label)}</span>
+        <span class="more-pop-en">${esc(r.en)}</span>
+      </a>`
+    );
+    a.addEventListener('click', () => closeMore());
+    pop.appendChild(a);
+  });
+  document.body.appendChild(pop);
+  morePop = pop;
+  // 先插进 DOM 再打开，transition 才有得播
+  requestAnimationFrame(() => pop.classList.add('is-open'));
+
+  morePopHide = (e) => {
+    if (pop.contains(e.target)) return;
+    if (e.target.closest && e.target.closest('#nav-more')) return;   // 点按钮走 toggle
+    closeMore();
+  };
+  setTimeout(() => document.addEventListener('pointerdown', morePopHide, true), 0);
+  document.addEventListener('keydown', morePopKey, true);
 }
 
 function markNav(id) {
   nav.querySelectorAll('.nav-item').forEach((el) => {
-    el.classList.toggle('is-active', el.dataset.route === id);
-    if (el.dataset.route === id) el.setAttribute('aria-current', 'page');
+    const mine = el.dataset.route === id;
+    el.classList.toggle('is-active', mine);
+    if (mine) el.setAttribute('aria-current', 'page');
     else el.removeAttribute('aria-current');
   });
+  const more = document.getElementById('nav-more');
+  if (more) {
+    const inPrimary = MOBILE_PRIMARY.includes(id);
+    more.classList.toggle('is-active', !inPrimary);
+    if (!inPrimary) more.setAttribute('aria-current', 'page');
+    else more.removeAttribute('aria-current');
+  }
 }
 
 /* ---------------- 路由 ---------------- */
@@ -186,7 +251,10 @@ function boot() {
     toast('已重新读取');
   });
 
-  window.addEventListener('hashchange', renderRoute);
+  window.addEventListener('hashchange', () => {
+    closeMore();   // 路由变了就把「更多」小框收起
+    renderRoute();
+  });
 
   renderRoute();
   checkUpdate();

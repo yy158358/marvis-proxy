@@ -9,7 +9,7 @@ Beacon SDK 依据**设备侧材料**与**本次请求上下文**算出的不透�
 
 ## 通道
 
-1. **official（Windows，当前唯一实际可用的通道）**：`cap/uskey_official.py`。
+1. **official（Windows）**：`cap/uskey_official.py`。
    调用官方 Marvis 客户端的 beacon SDK（`beacon_napi.node` + `qimei.dll`）现算票。
    官方原生二进制不随仓库分发，首次使用时从本机官方客户端自动复制到
    `tools/official_runtime/win32-native/`（首次出票自动复制，不需要手工干预）。
@@ -20,14 +20,15 @@ Beacon SDK 依据**设备侧材料**与**本次请求上下文**算出的不透�
 3. **local**：Android 的本机 `.so`（`cap/uskey_local.py` + `tools/bionic_shim/`），
    只在 POSIX 上可用。
 4. **qemu**：x86_64 Linux 上用 qemu-user 跑 aarch64 的 local 垫片（`cap/uskey_qemu.py`）。
-5. **phone**：手机上的 bionic 垫片单跑（`tools/bionic_shim/_mint_one.py`）。
 
 （原 `ctypes`（beacon_wrapper.dll）与 `node`（beacon_napi.node + node.exe）两条
 Windows 通道已移除：实测不可用。）
 
 各通道缺资产时只会返回 ""，不抛异常。Windows 上默认（auto）优先 pure：票内 qimei 用
 调用方传入的那枚、与请求头一致；official 的票内 qimei 恒为本机值（config.marvis_qimei36），
-只作兜底。POSIX 上是 local → pure → qemu → phone → official。
+只作兜底。POSIX 上是 local → pure → qemu → official。
+
+（phone 通道已移除：实际不读 qimei36，票内 qimei 与请求头对不上。）
 
 ## 用法
 
@@ -50,15 +51,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #          （config.marvis_qimei36 —— 官方 SDK 不认传进去的 A153/q36），会和请求头
 #          MarvisExt.qimei36（账号级 qimei36）对不上；pure 的票内 qimei 就是调用方
 #          传进来的那枚，头和票同一个值，而且零依赖（不需要原生库）。
-#            Windows：pure → official → local → qemu → phone
-#            POSIX  ：local → pure → qemu → phone → official
+#            Windows：pure → official → local → qemu
+#            POSIX  ：local → pure → qemu → official
 # official: 官方调用方式（Official.exe 常驻 worker）—— 票内 qimei 恒本机值，只作兜底
-# pure   : 纯 Python（cap.uskey_pure），零依赖；默认首选
+# pure   : 纯 Python（cap.uskey_pure），零依赖；Windows 的 auto 顺序里首选
 # local  : 本机 .so（Android 版 libqimei，见 cap/uskey_local.py）
 # qemu   : x86_64 Linux 上用 qemu-user 跑 aarch64 的 local 垫片（cap/uskey_qemu.py）
-# phone  : 手机 bionic 垫片单跑（tools/bionic_shim/_mint_one.py）
 # 可用环境变量 MARVIS_USKEY_BACKEND 覆盖，也可用 config.json 的 uskey_backend 覆盖。
-BACKENDS = ("auto", "official", "pure", "local", "phone", "qemu")
+BACKENDS = ("auto", "official", "pure", "local", "qemu")
 _BACKEND = "auto"
 _FORCED = ""            # set_backend() 强设值，优先级最高
 _PURE = None            # cap.uskey_pure，懒加载
@@ -77,12 +77,12 @@ _LAST = {"official": None, "pure": None, "local": None, "qemu": None}
 #   所以 Windows 上默认优先 pure，official 只当兜底。
 #   POSIX 保持原顺序（local 真机 .so 票最接近客户端，pure 次之）。
 #   想固定某一条就把 uskey_backend 设成通道名。
-#   Windows：pure → official → local → qemu → phone（后三个 Windows 上恒不可用）
-#   POSIX  ：local → pure → qemu → phone → official
+#   Windows：pure → official → local → qemu（后两个 Windows 上恒不可用）
+#   POSIX  ：local → pure → qemu → official
 if os.name == "nt":
-    _AUTO_ORDER = ("pure", "official", "local", "qemu", "phone")
+    _AUTO_ORDER = ("pure", "official", "local", "qemu")
 else:
-    _AUTO_ORDER = ("local", "pure", "qemu", "phone", "official")
+    _AUTO_ORDER = ("local", "pure", "qemu", "official")
 
 # 出票结果缓存（同一 bus_info+qimei 复用票）。只缓存成功的票。
 _CACHE = {}
@@ -129,36 +129,6 @@ def _mint_qemu(bus_info, guid="", qimei=None):
         return ""
 
 
-def _phone_ready():
-    """phone 通道是否可用：存在 tools/bionic_shim/_mint_one.py 且 /tmp/ukshim 里有垫片。"""
-    try:
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        return (os.path.exists(os.path.join(root, "tools", "bionic_shim", "_mint_one.py"))
-                and os.path.isdir("/tmp/ukshim"))
-    except Exception:
-        return False
-
-
-def _mint_phone(bus_info, openid="", guid=""):
-    """手机文件夹里的 Python 出票：子进程跑 tools/bionic_shim/_mint_one.py（干净进程，避免符号冲突）。"""
-    try:
-        import subprocess, os as _os, sys as _sys
-        root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-        script = _os.path.join(root, "tools", "bionic_shim", "_mint_one.py")
-        env = dict(_os.environ)
-        env["LD_LIBRARY_PATH"] = "/tmp/ukshim"
-        pr = subprocess.run([_sys.executable, script, openid or "", guid or ""],
-                            input=(bus_info or "").encode(), capture_output=True,
-                            env=env, timeout=15)
-        t = (pr.stdout or b"").decode(errors="ignore").strip()
-        ok = len(t) > 100
-        _note("phone", ok)
-        return t if ok else ""
-    except Exception:
-        _note("phone", False)
-        return ""
-
-
 def _load_official():
     """官方调用方式通道模块（cap/uskey_official.py）。"""
     try:
@@ -187,7 +157,7 @@ def _mint_official(bus_info, guid="", openid="", qimei=None):
     版本与官方一致，上游认可（HTTP 200）。失败返回 ""。
 
     注意：这里的票内两处 qimei 恒为本机值 config.marvis_qimei36（官方 SDK 不认传入的
-    A153/q36），和请求头的账号 qimei36 对不上 —— 所以默认顺序把 pure 放前面，
+    A153/q36），和请求头的账号 qimei36 对不上 —— 所以 Windows 上的默认顺序把 pure 放前面，
     本通道只做兜底。
     """
     mod = _load_official()
@@ -313,14 +283,14 @@ def _mint_local(bus_info, guid="", qimei=None):
 def available():
     """任一出票通道就绪 → True。"""
     return bool(_official_ready() or _load_pure() is not None or _local_ready()
-                or _phone_ready() or _qemu_ready())
+                or _qemu_ready())
 
 
 def status():
     """出票后端状态。
 
     backend  = 实际会用的通道（按 selected 与各通道可用性算出来的，不是简写）
-    selected = 配置值（auto / official / pure / local / phone / qemu）
+    selected = 配置值（auto / official / pure / local / qemu）
     detail   = 各通道的探测结果，排障时看这里
     last     = 各通道最近一次出票成败
     """
@@ -328,7 +298,6 @@ def status():
     has_of = _official_ready()
     has_pu = _load_pure() is not None
     has_lo = _local_ready()
-    has_ph = _phone_ready()
     has_qe = _qemu_ready()
     qe_detail = {}
     try:
@@ -336,8 +305,7 @@ def status():
             qe_detail = _qemu_mod().status()
     except Exception:
         qe_detail = {}
-    avail = {"official": has_of, "pure": has_pu, "local": has_lo,
-             "phone": has_ph, "qemu": has_qe}
+    avail = {"official": has_of, "pure": has_pu, "local": has_lo, "qemu": has_qe}
     if sel == "auto":
         eff = ""
         for name in _AUTO_ORDER:
@@ -432,8 +400,6 @@ def mint(bus_info, guid="", openid="", login_type="6", timeout=10, qimei=None, s
                 u = _mint_official(bus_info, guid, openid, qimei)
             elif name == "qemu":
                 u = _mint_qemu(bus_info, guid, qimei)
-            elif name == "phone":
-                u = _mint_phone(bus_info, openid, guid)
             elif name == "local":
                 u = _mint_local(bus_info, guid, qimei)
             elif name == "pure":

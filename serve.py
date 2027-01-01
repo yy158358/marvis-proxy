@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
-"""马维斯反代入口：单进程 ThreadingHTTPServer，只监听 127.0.0.1。
+"""马维斯反代入口：单进程 ThreadingHTTPServer。
+
+监听地址看 config.json 的 ``host``（模板默认 127.0.0.1；设成 0.0.0.0 就是全网卡，
+局域网也能访问，此时务必配 admin_token——留空等于不鉴权）。
 
 路由：
   GET  /health
@@ -655,11 +658,12 @@ def build_ctx():
 
 
 def require_admin(ctx, handler):
-    """管理接口的唯一鉴权入口。
+    """管理接口（/admin/*）与 /v1/wire/* 写动作的唯一鉴权入口。
 
-    当前策略：config.admin_token 为空 = 本机无鉴权（只监听 127.0.0.1）。
-    将来接 Web 控制台时，只在这里加一条「有效 session cookie 也放行」，
-    七条 /admin/* 路由一行都不用动。
+    当前策略：config.admin_token 为空 = 完全不鉴权 —— 不管监听地址是什么都放行
+    （所以 host 改成 0.0.0.0 时一定要配 token）；配了就比对请求头
+    X-Admin-Token（或 Authorization: Bearer <token>）。
+    控制台走的就是 X-Admin-Token 这一路（core.js 从 localStorage 带上）。
     """
     want = (ctx["config"].get("admin_token") or "").strip()
     if not want:
@@ -704,11 +708,16 @@ def start_cleaner(ctx):
     # 模型自动探测：启动后等 startup delay 再看一次，之后每 probe_check 秒检查一遍
     probe_check = float(ctx["config"].get("slot_probe_check_seconds") or 300)
     probe_startup = max(0.0, float(ctx["config"].get("slot_probe_startup_delay_seconds") or 120))
+    # 护栏探针：上游放行普通 system 了没有（200 → 清掉 hello_swap 的记忆，拿回 system 语义）
+    guard_check = float(ctx["config"].get("guard_probe_interval_seconds") or 1800)
+    guard_startup = 120.0
     # 睡多久由最急的那个周期决定，否则 probe_check 比 tick 短也白设
     # 也不要睡太久：探测的 startup delay 可能只有几十秒，睡 300 秒就白等了
-    tick = min(float(ctx["config"].get("maintenance_tick_seconds") or 300), interval, probe_check, 60)
+    tick = min(float(ctx["config"].get("maintenance_tick_seconds") or 300), interval,
+               probe_check, guard_check, 60)
     last = {"cleanup": 0.0, "refresh": 0.0,
-            "probe": time.time() - probe_check + probe_startup}
+            "probe": time.time() - probe_check + probe_startup,
+            "guard": time.time() - guard_check + guard_startup}
 
     def _loop():
         while True:
@@ -740,6 +749,20 @@ def start_cleaner(ctx):
                     last["refresh"] = t
                 except Exception as e:
                     sys.stderr.write("[refresh-ahead] failed: %r\n" % (e,))
+            if t - last["guard"] >= guard_check:
+                last["guard"] = t
+                try:
+                    if ctx["config"].get("guard_probe_auto", True):
+                        r = admin_api.guard_probe(ctx)
+                        if r.get("demoted"):
+                            sys.stderr.write("[guard] 探针 200 → 上游已放行普通 system，清空策略记忆（回 level 0）\n")
+                        elif r.get("blocked"):
+                            sys.stderr.write("[guard] 探针 403 4100406 → 上游仍拦普通 system（保持 hello_swap）\n")
+                        elif r.get("status"):
+                            sys.stderr.write("[guard] 探针 status=%s code=%s\n"
+                                             % (r.get("status"), r.get("code")))
+                except Exception as e:  # 探针崩了不能带走清理线程
+                    sys.stderr.write("[guard] 探针崩了：%r\n" % (e,))
             time.sleep(tick)
 
     t = threading.Thread(target=_loop, name="cleaner", daemon=True)
@@ -888,9 +911,14 @@ class Handler(BaseHTTPRequestHandler):
                                       "payload_too_large")
         raw = self.rfile.read(n)
         try:
-            return json.loads(raw.decode("utf-8", "replace") or "{}")
+            obj = json.loads(raw.decode("utf-8", "replace") or "{}")
         except Exception:
             raise openai_api.ApiError(400, "请求体不是合法 JSON", "bad_json")
+        # [] / "abc" / 123 也是合法 JSON，但上层全都按 dict 取字段（body.get）；
+        # 不在这里挡住的话，下一行 AttributeError 会被外层兜成 500“服务内部错误”。
+        if not isinstance(obj, dict):
+            raise openai_api.ApiError(400, "请求体必须是 JSON 对象（{...}）", "invalid_body")
+        return obj
 
     def _client_key(self):
         ok, ident = keys_api.gate(self.ctx, self.headers)
@@ -1361,6 +1389,17 @@ class Handler(BaseHTTPRequestHandler):
                 if not self._admin_ok():
                     return self._json(401, {"error": "admin_token 不对"})
                 return self._json(200, admin_api.probe_slots(self.ctx, self._body()))
+            if path == "/admin/models/trace":
+                # 置信度检测（模型指纹比对）：手动触发，不看自动开关/到期时间；后台线程跑，
+                # 进度看 /health 的 qimei_trace（running/done/total），结果写 data/qimei-trace/detected.json
+                if not self._admin_ok():
+                    return self._json(401, {"error": "admin_token 不对"})
+                return self._json(200, admin_api.qimei_trace_now(self.ctx, self._body()))
+            if path == "/admin/uskey/backend":
+                # 日志页「出票后端」复选框：切换本机 uskey 通道（写 config.uskey_backend 并立即生效）
+                if not self._admin_ok():
+                    return self._json(401, {"error": "admin_token 不对"})
+                return self._json(200, admin_api.uskey_backend_set(self.ctx, self._body()))
             if path == "/admin/accounts/probe-all":
                 # 一键探测：池里所有号并发探活（单号探测已从行内按钮撤掉）
                 if not self._admin_ok():
@@ -1446,7 +1485,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not self._admin_ok():
                     return self._json(401, {"error": "admin_token 不对"})
                 parts = path[len("/admin/accounts/"):].split("/")
-                acc_id = int(parts[0])
+                try:
+                    acc_id = int(parts[0])
+                except (TypeError, ValueError):
+                    raise admin_api.AdminError(400, "账号 id 要是数字：%s" % parts[0])
                 action = parts[1] if len(parts) > 1 else ""
                 return self._json(200, admin_api.account_action(self.ctx, acc_id, action, self._body()))
             if path == "/admin/backup":

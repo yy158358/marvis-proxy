@@ -386,6 +386,7 @@ async function pollQimeiTask(id, tries = 20) {
 function cloudPanel() {
   const box = h(`<details class="cloud-set">
     <summary class="cloud-set-head"><span class="cloud-set-title">云端产指纹</span>
+      <button id="cloud-dev-help" class="cloud-help-btn" type="button" title="不会操作？点这里看设备码授权使用说明" aria-label="查看设备码授权使用说明">使用说明</button>
       <span class="cloud-set-state" id="cloud-state">检查中…</span></summary>
     <div class="cloud-set-body">
       <p class="cloud-set-tip">点 ⟳ 触发一次 CI，由官方 SDK 注册一枚新 qimei36（约 30 秒）。<br>
@@ -399,7 +400,7 @@ function cloudPanel() {
         <span>顺手帮我建仓库（需 Account → Administration 写权限；不勾就自己先建空仓库）</span>
       </label>
       <div class="cloud-dev-code" id="cloud-dev-code" hidden>
-        <div class="cloud-dev-label">在下面的页面输入这个配对码</div>
+        <div class="cloud-dev-label">第 2 步 · 在 GitHub 页面输入这串配对码（已自动复制）</div>
         <div class="cloud-dev-value" id="cloud-dev-value">--------</div>
         <a class="cloud-dev-link" id="cloud-dev-link" href="https://github.com/login/device"
            target="_blank" rel="noopener">打不开页面？点这里手动打开 github.com/login/device →</a>
@@ -440,7 +441,7 @@ function cloudPanel() {
 
       if (d.ready) {
         setMsg(d.bins_source === 'online'
-          ? '已就绪（用线上已有的 bins，本机不需要原生库）'
+          ? '已就绪（用线上仓库里的原生库产指纹，本机不需要原生库）'
           : '已就绪', 'is-good');
       } else if (!d.has_native && !(d.online_bins && d.online_bins.present)
                  && d.missing_native && d.missing_native.length) {
@@ -494,7 +495,71 @@ function cloudPanel() {
   });
 
   // 设备码授权：用户只输 8 位码，不用给密码
-  box.querySelector('#cloud-dev').addEventListener('click', async () => {
+  /* 设备码授权：不会操作的人点「?」看说明（步骤 + 弹窗被拦怎么办） */
+  function openDeviceHelp() {
+    const body = h(`<div class="stack" style="gap:10px">
+      <p class="cloud-help-lead">授权 GitHub 有两种办法，任选其一。点开下面要用的那一种看步骤。</p>
+
+      <details class="cloud-help-sec" open>
+        <summary class="cloud-help-sec-title">方式 A · 设备码授权（推荐，不用自己建 token）</summary>
+        <ol class="cloud-help-steps">
+          <li>点「<b>GitHub 设备码授权</b>」。浏览器会自动打开 GitHub 的授权页，同时在按钮下方显示一串 8 位配对码（已自动复制）。</li>
+          <li>在 GitHub 页面粘贴配对码，点 <b>Continue</b>。</li>
+          <li>确认页面显示的权限请求后，点 <b>Authorize</b>。</li>
+          <li>回到本页，等几秒 —— 状态会变成「授权成功，token 已保存」。</li>
+        </ol>
+        <div class="notice is-warn" style="margin:8px 0 0">
+          <strong>页面没自动打开 / 被弹窗拦截？</strong>
+          点完按钮后下方会出现一条链接 <code>github.com/login/device</code>，手动打开它，输入配对码即可。
+        </div>
+      </details>
+
+      <details class="cloud-help-sec">
+        <summary class="cloud-help-sec-title">方式 B · 手动填 Token（自己建一个 GitHub PAT）</summary>
+        <div class="cloud-help-sub">创建 Token 的步骤：</div>
+        <ol class="cloud-help-steps">
+          <li>打开 <code>github.com/settings/personal-access-tokens</code>，点 <b>Generate new token</b>（Fine-grained personal access token）。</li>
+          <li>Token name 随便起（如 <code>marvis-qimei</code>）；Expiration 设一个期限。</li>
+          <li><b>Repository access</b> 选 <b>Only select repositories</b>，选中放 bins 的那个仓库；<b>仓库还没建</b>就先选 <b>All repositories</b>（建完仓库再回来改也行）。</li>
+          <li><b>Permissions → Repository permissions</b> 里打开：<b>Contents</b>、<b>Workflows</b>、<b>Actions</b>，都选 <b>Read and write</b>；要用「顺手帮我建仓库」再加 <b>Administration</b>（Read and write）。</li>
+          <li>点 <b>Generate token</b>，把生成的 <code>github_pat_…</code> 复制下来，粘到上面的 Token 框里，点「保存」。</li>
+        </ol>
+      </details>
+
+      <details class="cloud-help-sec">
+        <summary class="cloud-help-sec-title">仓库怎么来（二选一）</summary>
+        <ul class="cloud-help-steps">
+          <li><b>自己建</b>：GitHub 右上角 + → New repository → 选 Private、不要勾 README → 把「用户名/仓库名」填到上面的仓库框。</li>
+          <li><b>让我建</b>：勾上「顺手帮我建仓库」，这时 Token 要带 Administration（Read and write）权限。</li>
+        </ul>
+      </details>
+
+      <p class="field-hint">配对码约 15 分钟内有效，过期就再点一次按钮。token 只保存在本机 config.json，授权/使用的是你自己的 GitHub 账号；设备码授权不需要 client_secret。</p>
+    </div>`);
+    openModal({
+      title: '云端产指纹 · 使用说明',
+      body,
+      actions: [
+        { label: '用设备码开始授权', kind: 'btn-primary', onClick: () => {
+          closeModal();
+          box.open = true;                       // 展开面板，配对码要在下面看
+          box.querySelector('#cloud-dev').click();
+        } },
+        { label: '知道了', kind: 'btn-ghost', onClick: closeModal },
+      ],
+    });
+  }
+  // 「?」在 <summary> 里：阻止冒泡，否则点它会连带把面板展开/收起
+  box.querySelector('#cloud-dev-help').addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openDeviceHelp();
+  });
+
+  box.querySelector('#cloud-dev').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
     // 先同步开一个空白窗（必须在用户手势的同一帧里，否则会被弹窗拦截），
     // 拿到授权地址后再把它导过去 —— 这样点一下就能自动跳到 GitHub。
     let win = null;
@@ -518,8 +583,8 @@ function cloudPanel() {
       if (win && !win.closed) {
         try { win.location.href = uri; } catch (_) { win = null; }
       }
-      setMsg(win ? '已在浏览器打开授权页，输入配对码后点 Authorize…'
-                 : '弹窗被拦截了，点上面那个链接手动打开授权页…', '');
+      setMsg(win ? '第 2 步：在 GitHub 页面输入上方配对码，点 Authorize（授权完这里会自动更新）…'
+                 : '弹窗被拦截了：点上方那个链接手动打开 GitHub，输入配对码并点 Authorize…', '');
       let n = 0, stop = false;
       while (!stop && n++ < 120) {
         await new Promise((ok) => setTimeout(ok, Math.max(3000, (r.interval || 5) * 1000)));
@@ -536,6 +601,7 @@ function cloudPanel() {
       }
       if (!stop) setMsg('等待授权超时', 'is-bad');
     } catch (err) { setMsg(err.message || '设备码授权失败', 'is-bad'); }
+    finally { btn.disabled = false; }
   });
 
   box.querySelector('#cloud-save').addEventListener('click', async (e) => {
@@ -565,7 +631,7 @@ function cloudPanel() {
       }
       parts.push(d.has_native ? '本机有原生库' : '本机无原生库');
       if (d.ready) {
-        setMsg(parts.join(' · ') + ' —— 可直接出票', 'is-good');
+        setMsg(parts.join(' · ') + ' —— 可直接出 qimei36', 'is-good');
       } else if (d.bins_source === 'none' && d.repo) {
         setMsg(parts.join(' · ') + ' —— 先在装过 Marvis 的机器上点一次「一键初始化」', 'is-bad');
       } else {
@@ -589,7 +655,7 @@ function cloudPanel() {
       });
       if (r.ok) {
         const m = r.mode === 'reused'
-          ? '仓库里已有原生库，直接可用（这台机器不需要原生库）'
+          ? '仓库里已有原生库，云端产指纹可直接用（这台机器不需要原生库）'
           : '已打包本机原生库并上传，之后任何设备都能复用';
         setMsg('完成：' + (r.repo || '') + ' —— ' + m, 'is-good');
         tokEl.value = '';
@@ -613,7 +679,7 @@ function cloudPanel() {
 }
 
 export default {
-  sub: '手动选号：服务端只用「使用中」那一个号，不自动轮换、不自动换号。要换就在行上点「切到此号」。',
+  sub: '手动选号：服务端只用「使用中」那一个号，不做自动轮换（4100404 风控时会自动切一次号重试）。要换就在行上点「切到此号」。',
 
   async render() {
     const root = h(`<div class="stack"></div>`);

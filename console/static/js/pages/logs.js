@@ -40,6 +40,10 @@ export default {
     const cleanupFull = cleanup.at ? String(cleanup.at).replace('T', ' ') : '—';
     /* 卡片窄，只留「月-日 时:分:秒」，完整时间挂 title */
     const cleanupAt = cleanupFull.replace(/^\d{4}-/, '');
+    // 出票后端：本机可用通道的下拉框（可直接切换）
+    const uskeyCh = uskey.channels || {};
+    const availCh = ['auto'].concat(['local', 'pure', 'qemu', 'official'].filter((k) => uskeyCh[k]));
+    const curSel = uskey.selected || uskey.backend || 'auto';
     const items = [
       ['版本', health ? health.version : '—'],
       ['监听', `${bind.host || '?'}:${bind.port || '?'}`],
@@ -58,13 +62,91 @@ export default {
           <span class="shead-meta">${esc(prov && prov.name ? prov.name + ' ' + (prov.version || '') : '本机')}${cleanup.at ? ' · 上次清理删 ' + fmtInt(cleanup.removed_files) + ' 文件 / ' + fmtInt(cleanup.removed_usage) + ' 条用量' : ''}</span>
         </div>
         <div class="strip strip-4">
-          ${items.map(([k, v, t]) => `
+          ${items.map(([k, v, t]) => (k === '后端' ? `
+            <div class="readout">
+              <span class="readout-label">后端</span>
+              <button class="uskey-select" id="uskey-select" type="button" aria-haspopup="listbox" aria-expanded="false">
+                <span class="uskey-select-cur" id="uskey-select-cur">${esc(curSel)}</span>
+                <span class="uskey-select-caret" aria-hidden="true"></span>
+              </button>
+              <span class="readout-note">切换出票通道（只列本机可用的）</span>
+            </div>` : `
             <div class="readout">
               <span class="readout-label">${esc(k)}</span>
               <span class="readout-value is-name" style="font-size:15px"${t ? ` title="${esc(t)}"` : ''}>${esc(String(v))}</span>
-            </div>`).join('')}
+            </div>`)).join('')}
         </div>
       </div>`));
+
+    // 出票通道下拉：自定义菜单，点一下在下方展开（不用系统选择器），选中即切换
+    let curBackend = curSel;
+    let uskeyMenu = null;
+    const uskeyBtn = root.querySelector('#uskey-select');
+    const uskeyCur = root.querySelector('#uskey-select-cur');
+
+    function closeUskeyMenu() {
+      if (!uskeyMenu) return;
+      uskeyMenu.remove();
+      uskeyMenu = null;
+      if (uskeyBtn) {
+        uskeyBtn.classList.remove('is-open');
+        uskeyBtn.setAttribute('aria-expanded', 'false');
+      }
+    }
+
+    function openUskeyMenu() {
+      uskeyMenu = h(`<div class="uskey-menu" role="listbox" aria-label="出票后端"></div>`);
+      availCh.forEach((c) => {
+        const it = h(`<button class="uskey-menu-item${c === curBackend ? ' is-on' : ''}" type="button" role="option" data-v="${esc(c)}">${esc(c)}</button>`);
+        it.addEventListener('click', () => pickUskey(c));
+        uskeyMenu.appendChild(it);
+      });
+      document.body.appendChild(uskeyMenu);
+      const br = uskeyBtn.getBoundingClientRect();
+      const w = Math.max(br.width, 132);
+      const left = Math.min(Math.max(8, br.left), Math.max(8, window.innerWidth - w - 8));
+      const mh = uskeyMenu.offsetHeight || 150;
+      const below = window.innerHeight - br.bottom - 12;
+      uskeyMenu.style.left = left + 'px';
+      uskeyMenu.style.top = (below < mh ? Math.max(8, br.top - mh - 6) : br.bottom + 6) + 'px';
+      uskeyMenu.style.minWidth = w + 'px';
+      uskeyBtn.classList.add('is-open');
+      uskeyBtn.setAttribute('aria-expanded', 'true');
+    }
+
+    async function pickUskey(name) {
+      closeUskeyMenu();
+      if (name === curBackend) return;
+      uskeyBtn.disabled = true;
+      try {
+        const r = await api.post('/admin/uskey/backend', { backend: name });
+        curBackend = name;
+        if (uskeyCur) uskeyCur.textContent = name;
+        toast('出票通道已切到 ' + (r.backend || name), 'good');
+      } catch (e) {
+        toastError(e);
+      } finally {
+        uskeyBtn.disabled = false;
+      }
+    }
+
+    const onDocDown = (ev) => {
+      if (!uskeyMenu) return;
+      if (uskeyMenu.contains(ev.target) || (uskeyBtn && uskeyBtn.contains(ev.target))) return;
+      closeUskeyMenu();
+    };
+    const onKeyDown = (ev) => { if (ev.key === 'Escape') closeUskeyMenu(); };
+    const onScroll = () => closeUskeyMenu();
+
+    if (uskeyBtn) {
+      uskeyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (uskeyMenu) closeUskeyMenu(); else openUskeyMenu();
+      });
+      document.addEventListener('pointerdown', onDocDown, true);
+      document.addEventListener('keydown', onKeyDown, true);
+      window.addEventListener('scroll', onScroll, true);
+    }
 
     /* ---- 2. 日志 ---- */
     const logPre = h(`<pre class="log" id="log-pre">读取中…</pre>`);
@@ -176,6 +258,15 @@ export default {
         </a>
       </div>`));
 
-    return { node: root, cleanup() { live = false; } };
+    return {
+      node: root,
+      cleanup() {
+        live = false;
+        closeUskeyMenu();
+        document.removeEventListener('pointerdown', onDocDown, true);
+        document.removeEventListener('keydown', onKeyDown, true);
+        window.removeEventListener('scroll', onScroll, true);
+      },
+    };
   },
 };

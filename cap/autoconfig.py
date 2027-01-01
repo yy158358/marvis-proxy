@@ -9,19 +9,24 @@
   · `MARVIS_QIMEI_APPKEY`  —— QIMEI SDK 应用标识，从客户端 resources 里取得
 
 两个值都**只能从本机客户端提取，不能凭空生成**（服务端会校验）。
-探测成功后写入 `data/` 下的缓存文件，并把 appKey 写进 `data/marvis_appkey.txt`，
-后续启动直接复用，不再重复探测。
+
+存放位置（2026-12-01 起）：
+  · qimei36 —— **唯一存放位置是 config.json 的 `marvis_qimei36`**；老的
+    `data/qimei36.txt` 只在启动时读一次、迁进 config.json 后删掉，以后不再写它。
+  · appKey  —— 环境变量 `MARVIS_QIMEI_APPKEY` > `data/marvis_appkey.txt`（探测结果才写；
+    内置兜底 FALLBACK_APPKEY 不落盘）。
 
 ================ 优先级 ================
 
-`config.json` 里显式填写的值 > 环境变量 > `data/` 缓存 > 现场探测 > 留空
+qimei36：`config.json` 的 `marvis_qimei36` > 老 `data/qimei36.txt`（迁移） > 现场探测 > 留空
+appKey ：环境变量 / 缓存二选一（`ensure()` 不读 config.json 里的 appKey）
 
 现场探测失败时**不会中断启动**，只是把该字段留空，并在日志里给出明确指引。
 
 ================ 三个入口 ================
 
-  `ensure(config, ctx)`   —— 启动时调用一次，做「读缓存 → 缺就探测 → 回写」
-  `detect_qimei36()`      —— 只探测 qimei36
+  `ensure(config, ctx)`   —— 启动时调用一次，做「读缓存/迁移 → 缺就探测 → 回写」
+  `detect_qimei36_from_logs()` / `detect_qimei36_via_node()` —— 两条 qimei36 探测
   `detect_appkey()`       —— 只探测 appKey
 
 没有任何外部依赖，只用标准库 + 本项目的 tools/。

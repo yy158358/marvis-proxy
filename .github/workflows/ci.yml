@@ -102,6 +102,18 @@ jobs:
       - name: 更新提醒（版本比较 / 缓存 / 失败退避，离线）
         run: python3 tools/tests/update_check_test.py
 
+      - name: 文本护栏（离线：规则改写 / hello_swap / 指纹占位 / 形状摘要）
+        run: python3 tools/tests/guard_test.py
+
+      - name: 工具文本降级（离线：tools 注入 / tool_call 与 DSML 解析 / SSE）
+        run: python3 tools/tests/tool_text_test.py
+
+      - name: 护栏探针（离线：200 清记忆 / 403 4100406 保持 / 其它不判）
+        run: python3 tools/tests/guard_probe_test.py
+
+      - name: 输入校验（离线：非对象 body / 非数字账号 id → 400 而非 500）
+        run: python3 tools/tests/input_validation_test.py
+
       - name: 隐私防线（真实指纹 / 令牌不得入库）
         run: python3 tools/tests/privacy_test.py
 

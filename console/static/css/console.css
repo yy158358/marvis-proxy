@@ -15,8 +15,10 @@
   /* 墨 */
   --ink:    #101110;
   --ink-2:  #5C5E59;
-  --ink-3:  #8F928B;
-  --ink-4:  #B3B1AA;
+  /* 2027-01-01：ink-3/ink-4 原为 #8F928B / #B3B1AA，在白卡上只有 3.16 / 2.15:1，
+     不达小字 4.5:1 的可读性。加深到 5.6 / 4.9:1（白底），层级靠 ink / ink-2 区分。 */
+  --ink-3:  #666962;
+  --ink-4:  #6E716A;
 
   /* 线 */
   --rule:      #E3E3DD;
@@ -197,13 +199,68 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .nav-label { font-size: 13px; font-weight: 500; }
 .nav-en {
   font-family: var(--sans);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.13em;
   text-transform: uppercase;
   color: var(--ink-4);
 }
 .nav-item.is-active .nav-en { color: var(--ink-2); }
+
+/* 手机底栏「更多」：桌面隐藏（桌面侧栏直接列出 7 项），窄屏才出现 */
+.nav-more {
+  display: none;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+/* 「更多」小框：贴右下角、从下往上升起（同主题：纸白底 + 荧光黄绿强调） */
+.more-pop {
+  position: fixed;
+  right: 12px;
+  bottom: calc(env(safe-area-inset-bottom) + 74px);
+  z-index: 70;
+  width: 196px;
+  padding: 6px;
+  background: var(--paper-raised);
+  border: 1px solid var(--ink);
+  border-radius: var(--r);
+  box-shadow: 0 14px 34px rgba(16, 17, 16, 0.18), var(--card-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transform-origin: 100% 100%;
+  transform: translateY(14px) scale(0.94);
+  opacity: 0;
+  transition: transform 0.2s var(--ease-out), opacity 0.16s var(--ease);
+}
+.more-pop.is-open { transform: translateY(0) scale(1); opacity: 1; }
+.more-pop-item {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 13px;
+  line-height: 1.2;
+}
+.more-pop-item:hover { background: var(--accent-soft); }
+.more-pop-item.is-cur { background: rgba(180, 232, 35, 0.42); font-weight: 600; }
+.more-pop-label { font-weight: 500; }
+.more-pop-item.is-cur .more-pop-label { font-weight: 700; }
+.more-pop-en {
+  font-family: var(--sans);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .more-pop { transition: none; }
+}
 
 .rail-foot { margin-top: auto; }
 
@@ -376,6 +433,46 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .readout.is-good .readout-value { color: var(--teal); }
 
 .readout-note { font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+/* 日志页「后端」卡片里的出票通道下拉：自定义菜单（点一下在下方展开，不用系统选择器） */
+.uskey-select {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: auto; min-width: 120px; max-width: 100%;
+  padding: 6px 10px;
+  font-family: var(--mono); font-size: 12px; line-height: 1.4;
+  border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--paper-raised); color: var(--ink);
+  cursor: pointer; text-align: left;
+}
+.uskey-select:hover { border-color: var(--ink-3); }
+.uskey-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.uskey-select:disabled { opacity: .55; cursor: default; }
+.uskey-select-caret {
+  flex: 0 0 auto; width: 0; height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid var(--ink-3);
+  transition: transform .15s var(--ease);
+}
+.uskey-select.is-open .uskey-select-caret { transform: rotate(180deg); }
+.uskey-menu {
+  position: fixed; z-index: 80;
+  padding: 5px;
+  background: var(--paper-raised);
+  border: 1px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 0 14px 34px rgba(16, 17, 16, .18), var(--card-shadow);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.uskey-menu-item {
+  display: block; width: 100%;
+  padding: 9px 10px;
+  border: 0; border-radius: 8px;
+  background: transparent; color: var(--ink);
+  font-family: var(--mono); font-size: 12px; text-align: left;
+  cursor: pointer; white-space: nowrap;
+}
+.uskey-menu-item:hover { background: var(--accent-soft); }
+.uskey-menu-item.is-on { background: rgba(180, 232, 35, .42); font-weight: 700; }
 
 /* 细进度条：读数下方的补充 */
 .readout-bar { height: 3px; background: var(--paper-deep); position: relative; overflow: hidden; }
@@ -436,7 +533,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tbl tbody tr.is-hot { background: var(--vermilion-soft); }
 
 .tbl tbody td.r { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
-.tbl tbody td.nowrap { white-space: nowrap; }
+.tbl tbody td.nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .tbl .cell-strong { font-weight: 600; color: var(--ink); }
 .tbl .cell-mute { color: var(--ink-3); }
@@ -505,7 +602,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   align-items: center;
   gap: 6px;
   padding: 2px 8px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -565,7 +662,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .slot-real.is-bad { color: var(--vermilion); font-family: var(--mono); font-size: 11.5px; }
 .slot-real.is-odd { color: var(--ink-3); }
-.slot-ms { font-family: var(--mono); font-size: 10px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.slot-ms { font-family: var(--mono); font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 /* 槽位卡（04D 版）：槽位名 + 置信度胶囊 → 指纹模型 → 真实模型 → 耗时。
    去掉了早期那套「槽位 / 真实模型 / 指纹」行首标签（.slot-row/.slot-label），留白更多。 */
 .slot-tail { margin-left: auto; display: inline-flex; align-items: baseline; gap: 8px; }
@@ -624,7 +721,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ---------- 16. 表单 ---------- */
 .field { display: flex; flex-direction: column; gap: 5px; }
-.field-label { font-size: 10px; font-weight: 600; letter-spacing: 0.15em; text-transform: uppercase; color: var(--ink-3); }
+.field-label { font-size: 11px; font-weight: 600; letter-spacing: 0.15em; text-transform: uppercase; color: var(--ink-3); }
 .field-hint { font-size: 11.5px; color: var(--ink-3); line-height: 1.5; }
 
 .input, .select, .textarea {
@@ -720,17 +817,22 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: var(--vermilion);
   color: var(--paper-raised);
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.6;
   letter-spacing: .06em;
 }
 .dev-tip b { color: var(--vermilion); font-weight: 600; white-space: nowrap; }
+/* 两句提示各用一个行内块，窄屏时各占一行（以前「别连着加号」的冒号会掉到行首） */
+.dev-tip .tip-text { display: inline; }
+.dev-tip .tip-item { display: inline; }
 @media (max-width: 560px) {
   /* 窄屏改成上下两段：窄列里横排会把正文挤成三行 */
   .dev-tip { flex-direction: column; font-size: 11.5px; padding: 10px 12px; gap: 6px; }
   .dev-tip::before { margin-top: 0; }
   /* 窄屏下这句加粗太长（≥334px），不许 nowrap，否则 360 宽会顶出页面 */
   .dev-tip b { white-space: normal; }
+  .dev-tip .tip-item { display: block; }
+  .dev-tip .tip-item + .tip-item { margin-top: 2px; }
 }
 
 /* 告警组：多条并列时，细节缩进到第二行，不跟标题挤在一行 */
@@ -785,9 +887,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-size: 11.5px; color: var(--ink-2);
 }
 .agent-title { font-size: 15px; font-weight: 600; }
-.agent-sub { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-4); }
+.agent-sub { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-4); }
 .agent-model { font-family: var(--mono); font-size: 11.5px; color: var(--ink); overflow-wrap: anywhere; }
-.agent-path { font-family: var(--mono); font-size: 10px; color: var(--ink-3); overflow-wrap: anywhere; }
+.agent-path { font-family: var(--mono); font-size: 11px; color: var(--ink-3); overflow-wrap: anywhere; }
 .agent-warn { font-size: 11.5px; color: var(--vermilion); }
 /* 说明性的一行（「改完要重启」、profile 选哪个）：不是错误，用灰字，别整片朱红 */
 .agent-hint { font-size: 11.5px; line-height: 1.55; color: var(--ink-3); }
@@ -935,7 +1037,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   padding-left: 16px;
 }
 .agg-label {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.15em;
   text-transform: uppercase;
@@ -1025,6 +1127,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
     border-left: 0; border-bottom: 0; border-top: 0;
     border-radius: 10px;
   }
+  /* 手机底栏只留 4 个主入口 + 「更多」（其余 3 项进「更多」弹窗） */
+  .nav-more-item { display: none; }
+  .nav-item.nav-more { display: flex; }
   /* 选中态：浅黄绿底浮起的一块，而不是贴着顶边的细线 */
   .nav-item.is-active { background: rgba(180, 232, 35, 0.42); color: var(--ink); }
   .nav-label { font-size: 13px; }
@@ -1041,7 +1146,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
      列序是 1时间 2模型 3账号 4输出 5耗时 6状态 7类型 8消耗，这里收掉第 7 列「类型」。
      靠收窄内边距 + 模型列省略号，避免横向滚动 */
   .tbl.is-recent th:nth-child(7), .tbl.is-recent td:nth-child(7) { display: none; }
-  .tbl thead th { padding: 8px 5px; font-size: 10px; letter-spacing: 0.08em; }
+  .tbl thead th { padding: 8px 5px; font-size: 11px; letter-spacing: 0.08em; }
   .tbl tbody td { padding: 9px 5px; font-size: 11.5px; }
   /* 模型名太长（deepseek-v4-pro-external）：夹在 div 里做省略号，
      td 上的 max-width 在 auto 布局下不可靠 */
@@ -1093,7 +1198,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   display: flex; flex-direction: column; gap: 6px; min-width: 0;
 }
 .hero-label {
-  font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--ink-3); font-weight: 600;
 }
 .hero-name { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink);
@@ -1158,13 +1263,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .me:hover .me-avatar { filter: grayscale(0); }
 .me-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .me-name { font-size: 13px; font-weight: 600; color: var(--ink); }
-.me-sub { font-size: 10px; letter-spacing: 0.06em; color: var(--ink-4); }
+.me-sub { font-size: 11px; letter-spacing: 0.06em; color: var(--ink-4); }
 .me:hover .me-name { color: var(--vermilion); }
 .me-repo {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   margin-top: 9px; padding: 6px 8px;
   border: 1px solid var(--rule); background: var(--paper-raised);
-  font-family: var(--mono); font-size: 10px; color: var(--ink-2);
+  font-family: var(--mono); font-size: 11px; color: var(--ink-2);
   text-decoration: none;
   transition: border-color 0.15s var(--ease), color 0.15s var(--ease);
 }
@@ -1270,13 +1375,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .acc-id { font-family: var(--mono); font-size: 13px; font-weight: 700; letter-spacing: 0.03em; }
 .acc-oid { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); letter-spacing: 0.06em; }
 /* 账号级设备指纹：名字后面跟一项，没单独设置时显示「全局」 */
-.acc-q36 { font-family: var(--mono); font-size: 10px; color: var(--ink-3); letter-spacing: 0.02em; white-space: nowrap; }
+.acc-q36 { font-family: var(--mono); font-size: 11px; color: var(--ink-3); letter-spacing: 0.02em; white-space: nowrap; }
 .acc-q36-val { color: var(--ink-2); }
 .acc-q36.is-global { opacity: 0.55; font-style: italic; }
 
 /* 卡片右端：剩余有效期 + 启停按钮 */
 .acc-exp {
-  margin-left: auto; font-family: var(--mono); font-size: 10px;
+  margin-left: auto; font-family: var(--mono); font-size: 11px;
   color: var(--ink-3); white-space: nowrap; letter-spacing: 0.02em;
 }
 .acc-exp.is-warn { color: var(--amber); }
@@ -1288,7 +1393,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .acc-q36 { min-width: 118px; }
 .acc-acts .btn:disabled { opacity: 0.38; cursor: default; }
 .acc-more { font-size: 13px; line-height: 1; padding: 3px 9px; letter-spacing: 0; }
-.acc-weight { font-family: var(--mono); font-size: 10px; color: var(--ink-3); margin-left: auto; }
+.acc-weight { font-family: var(--mono); font-size: 11px; color: var(--ink-3); margin-left: auto; }
 
 .acc-quota { grid-area: quota; min-width: 0; margin-top: 0; }
 .acc-bar {
@@ -1357,7 +1462,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .acc-q36 { min-width: 0; max-width: 132px; overflow: hidden; text-overflow: ellipsis; }
   .acc-quota { display: block; }
   .acc-bar { width: 100%; }
-  .acc-quota-num { margin-top: 4px; white-space: nowrap; gap: 6px; font-size: 10px; }
+  .acc-quota-num { margin-top: 4px; white-space: nowrap; gap: 6px; font-size: 11px; }
   .acc-quota-num em { margin-left: auto; }
 }
 
@@ -1370,7 +1475,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .acc-kv { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .acc-kv.wide { grid-column: 1 / -1; }
-.acc-kv .k { color: var(--ink-3); font-size: 10px; letter-spacing: .04em; }
+.acc-kv .k { color: var(--ink-3); font-size: 11px; letter-spacing: .04em; }
 .acc-kv .v { color: var(--ink); font-size: 11.5px; line-height: 1.5; word-break: break-word; }
 .acc-kv.mono .v { font-family: var(--mono); font-size: 11.5px; letter-spacing: .02em; }
 /* 设备指纹的编辑/换码按钮样式统一在文件末尾「指纹行」那一组里定义，
@@ -1390,7 +1495,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (max-width: 560px) {
   .acc-detail { gap: 11px; }
   .acc-kv-list { gap: 9px 12px; }
-  .acc-kv .k { font-size: 10px; }
+  .acc-kv .k { font-size: 11px; }
   .acc-kv .v { font-size: 11.5px; }
   .acc-kv.mono .v { font-size: 11.5px; line-height: 1.5; }
   .acc-detail-note { padding-top: 10px; }
@@ -1521,7 +1626,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .dash, .dash-2 { gap: 10px; }
 .card .shead { margin: 0 0 5px; }
 .readout-value { font-size: clamp(21px, 2vw, 27px); }
-.readout-label { font-size: 10px; }
+.readout-label { font-size: 11px; }
 .readout-note { font-size: 11.5px; }
 .kpi-spark { margin-top: 4px; height: 20px; }
 .comp-total { padding: 0 0 6px; }
@@ -1636,7 +1741,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* 排行行数少时不要把行撕开：行贴顶、自然行距，空出来的高度交给底部脚注 */
 .dash-2 > .card:nth-child(2).rank-card .rank-body { flex: none; justify-content: flex-start; gap: 0; }
 .dash-2 > .card:nth-child(2).rank-card { display: flex; flex-direction: column; }
-.rank-foot { margin-top: auto; padding-top: 8px; font-size: 10px; color: var(--ink-3);
+.rank-foot { margin-top: auto; padding-top: 8px; font-size: 11px; color: var(--ink-3);
   border-top: 1px dashed var(--rule-faint); letter-spacing: .02em; }
 .rank-foot:empty { border-top: 0; padding-top: 0; }
 
@@ -1664,7 +1769,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .acc-item.is-current { box-shadow: inset 3px 0 0 var(--teal), var(--card-shadow); }
 .acc-cur {
   display: inline-block; padding: 0 5px; border-radius: 3px;
-  font-size: 10px; line-height: 15px; letter-spacing: .02em;
+  font-size: 11px; line-height: 15px; letter-spacing: .02em;
   color: #fff; background: var(--teal); white-space: nowrap;
 }
 
@@ -1745,7 +1850,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   flex-wrap: wrap;
   gap: 8px;
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-3);
 }
 .img-foot {
@@ -1758,13 +1863,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
   flex: 1;
   min-width: 0;
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.img-expire { font-size: 10px; color: var(--ink-3); white-space: nowrap; }
+.img-expire { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
 .img-expire.is-soon { color: var(--vermilion); }
 
 /* ---- 图片勾选与批量删除 ---- */
@@ -2038,6 +2143,35 @@ button, input, select, textarea { font: inherit; color: inherit; }
   letter-spacing: 0.04em;
 }
 .cloud-set-acts .btn-primary { padding: 6px 14px; }
+/* 摘要标题旁的「使用说明」文字链接：点开看设备码授权步骤（在 summary 里，JS 阻止了冒泡） */
+.cloud-help-btn {
+  flex: 0 0 auto;
+  padding: 0 2px;
+  border: 0; background: transparent;
+  color: var(--ink-3);
+  font-size: 11.5px; line-height: 1.5;
+  text-decoration: underline; text-underline-offset: 2px;
+  cursor: pointer; white-space: nowrap;
+}
+.cloud-help-btn:hover { color: var(--ink); }
+/* 全局把 ol 的 marker 清了，这里要显式给回来 */
+.cloud-help-lead { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--ink-2); }
+.cloud-help-sec + .cloud-help-sec { padding-top: 10px; border-top: 1px dashed var(--rule-faint); }
+.cloud-help-sec-title { font-size: 12.5px; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+/* 折叠块：整行点开/收起，前面一个会转的小三角 */
+summary.cloud-help-sec-title { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
+summary.cloud-help-sec-title::-webkit-details-marker { display: none; }
+summary.cloud-help-sec-title::before {
+  content: "▸"; flex: 0 0 auto; color: var(--ink-3); font-size: 11px;
+  transition: transform 0.15s var(--ease);
+}
+details.cloud-help-sec[open] > summary.cloud-help-sec-title::before { transform: rotate(90deg); }
+details.cloud-help-sec[open] > summary.cloud-help-sec-title { margin-bottom: 4px; }
+.cloud-help-sub { font-size: 12px; color: var(--ink-2); margin-bottom: 2px; }
+.cloud-help-steps { margin: 0; padding-left: 20px; list-style: decimal; font-size: 12.5px; line-height: 1.9; color: var(--ink-2); }
+.cloud-help-steps li + li { margin-top: 4px; }
+ul.cloud-help-steps { list-style: disc; }
+.cloud-help-steps code { font-family: var(--mono); font-size: 11.5px; background: var(--paper-sunken); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
 .cloud-set-msg {
   flex: 1 0 100%;            /* 独占一行，放按钮下方 */
   font-size: 11.5px;
@@ -2051,7 +2185,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   margin: 12px 0 0;
   padding-top: 10px;
   border-top: 1px dashed var(--rule-faint);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.6;
   color: var(--ink-3);
 }
@@ -2069,7 +2203,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .cloud-set-row { gap: 8px; }
   .cloud-set-row > span { flex: 0 0 40px; }
   .cloud-set-acts { gap: 8px; }
-  .cloud-set-acts .btn { padding: 7px 11px; font-size: 10px; letter-spacing: 0.02em; }
+  .cloud-set-acts .btn { padding: 7px 11px; font-size: 11px; letter-spacing: 0.02em; }
   .cloud-set-check { font-size: 11.5px; }
   /* iOS 上 input 小于 16px 会在聚焦时强制放大页面，这里拉到 16px 避免跳动 */
   .cloud-set-row input { font-size: 15px; height: 34px; }
@@ -2185,7 +2319,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .acc-q36-acts .acc-q36-cloud { width: 22px; height: 22px; }
   .acc-q36-acts .acc-q36-edit svg,
   .acc-q36-acts .acc-q36-cloud svg { width: 15px; height: 15px; }
-  .acc-q36-full { font-size: 10px; }
+  .acc-q36-full { font-size: 11px; }
 }
 
 
@@ -2218,9 +2352,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
   display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
 }
 .is-models-page .slot-fp { margin-top: 10px; }
-.is-models-page .slot-meta { margin-top: 8px; font-size: 11.5px; color: var(--ink-3); }
-.is-models-page .slot-when { margin-top: 6px; }
-.is-models-page .slot-when .slot-ms { font-size: 10px; }
+.is-models-page .slot-foot {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px;
+  margin-top: 8px; min-width: 0;
+}
+.is-models-page .slot-meta { font-size: 11.5px; color: var(--ink-3); min-width: 0; }
+.is-models-page .slot-when { margin-top: 0; }
+.is-models-page .slot-when .slot-ms { font-size: 11px; }
 
 /* 模型清单：整张表收进白色圆角卡 */
 .list-card {
@@ -2252,6 +2390,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .is-models-page .tbl tbody td:last-child { padding-right: 0; }
 
 @media (max-width: 560px) {
+  /* 手机上槽位卡太占地方（一屏只能看一张）：内边距、行距、字号全部收一档，
+     四行信息（槽位名+置信度 / 指纹模型 / 真实模型 / 耗时）压成紧凑卡。 */
+  .slot-grid { gap: 10px; }
+  .is-models-page .slot { padding: 10px 13px; border-radius: 12px; }
+  .is-models-page .slot-fp { margin-top: 5px; }
+  .is-models-page .slot-fp-model { font-size: 15px; }
+  .is-models-page .slot-real { font-size: 11.5px; }
+  .is-models-page .slot-foot { margin-top: 4px; gap: 1px 8px; }
+  .is-models-page .slot-meta { font-size: 11px; }
+
   /* 手机端列间距：原来 5px 太挤，给到 8px；首列仍跟卡片标题对齐 */
   .is-models-page .tbl thead th,
   .is-models-page .tbl tbody td { padding-left: 8px; padding-right: 8px; }

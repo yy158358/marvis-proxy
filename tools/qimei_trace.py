@@ -206,6 +206,7 @@ def main():
         ap.error("需要 --slot，或用 --list / --show")
 
     from cap import chat
+    from cap import guard as guard_cap
     from core.cfgpath import config_file
     config = json.load(open(config_file(ROOT), encoding="utf-8"))
     account = load_account(config, a.account)
@@ -217,7 +218,8 @@ def main():
     probes = []
     for i, ch in enumerate(chs):
         payload = {"model": a.slot,
-                   "messages": [{"role": "user", "content": ch["prompt"]}],
+                   "messages": [{"role": "system", "content": guard_cap.HELLO_SYSTEM},
+                                {"role": "user", "content": ch["prompt"]}],
                    "max_tokens": 32768, "stream": False}
         meta = chat.request_meta(a.slot)
         try:

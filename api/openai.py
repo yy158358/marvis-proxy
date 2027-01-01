@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
-"""对外 OpenAI 兼容层：/v1/models、/v1/chat/completions。"""
+"""对外 OpenAI 兼容层：/v1/models（含 /v1/models/<name>）、/v1/chat/completions、
+/v1/images/generations、/v1/images/tasks/<id>。"""
 import json
+import re
 import threading
 import socket
 import sys
@@ -552,6 +554,363 @@ def _norm_roles(messages):
     return out
 
 
+# ---------------- Agent 工具文本降级（2027-01-01） ----------------
+# 实测：上游对非空 `tools` 一律 403 4100406（还带着对 system 文本的检查）；
+# 把工具说明写进 user 文本、system=Hello 的请求能过。
+# 这里把 tools 翻成一段 user 说明，模型按 <tool_call>{...}</tool_call> 回，代理再拆回 tool_calls。
+_TOOL_TLS = threading.local()
+
+TOOL_TEXT_HEAD = "【工具调用】你可以使用以下工具（JSON Schema 列表）：\n"
+TOOL_TEXT_TAIL = (
+    "\n需要调用工具时，只输出 <tool_call>{\"name\":\"工具名\",\"arguments\":{...}}</tool_call>；"
+    "可以输出多个 <tool_call> 块。不要编造列表里没有的工具；不需要调用就直接回答用户。\n")
+
+
+def _tools_fallback_on():
+    return bool(getattr(_TOOL_TLS, "fallback", False))
+
+
+def _tool_text_spec(tools):
+    specs = []
+    for t in tools or []:
+        if not isinstance(t, dict):
+            continue
+        fn = t.get("function") if isinstance(t.get("function"), dict) else t
+        specs.append({"name": fn.get("name") or "",
+                      "description": fn.get("description") or "",
+                      "parameters": fn.get("parameters") or {"type": "object", "properties": {}}})
+    return specs
+
+
+def inject_tools_text(messages, tools, tool_choice=None):
+    """把 tools 说明插成一条 user 消息（紧跟 system 之后），返回新 messages。
+
+    用 JSON Schema 文本（曾经的紧凑参数树已删——那套排版会被模型当输出模板模仿，
+    新会话里工具调用退化成正文，见 06-文本护栏 第 19 节）。
+    """
+    block = (TOOL_TEXT_HEAD + json.dumps(_tool_text_spec(tools), ensure_ascii=False)
+             + TOOL_TEXT_TAIL)
+    if isinstance(tool_choice, dict):
+        fn = tool_choice.get("function") if isinstance(tool_choice.get("function"), dict) else {}
+        name = fn.get("name") or tool_choice.get("name")
+        if name:
+            block += "本轮必须调用工具：%s。\n" % name
+    elif tool_choice == "none":
+        block += "本轮不要调用任何工具。\n"
+    elif tool_choice == "required":
+        block += "本轮必须调用一个工具。\n"
+    out = list(messages or [])
+    pos = 0
+    while pos < len(out) and isinstance(out[pos], dict) and out[pos].get("role") == "system":
+        pos += 1
+    out.insert(pos, {"role": "user", "content": block})
+    return out
+
+
+_TOOL_CALL_RX = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.S)
+# 流式门控用：content 里一出现这个，说明模型开始写工具调用了
+_TOOL_MARK_RX = re.compile(r"<tool_call>|<\s*[｜|]+\s*DSML")
+
+# 2027-01-01 新会话实测：模型偶尔不按 <tool_call> 回，改写成 Markdown 代码块
+# （### 工具名 + ```json {...}```，见 06-文本护栏 第 19 节）。这条兜底只在「工具名
+# 就是本次 tools 里的某一个」时才认，避免把普通回答里的 markdown 当工具调用。
+_MD_TOOL_RX = re.compile(
+    r"^[ \t]*#{2,3}[ \t]+([A-Za-z_][A-Za-z0-9_.\-]*)[ \t]*\r?\n+"
+    r"[ \t]*```(?:json)?[ \t]*\r?\n(.*?)\r?\n[ \t]*```[ \t]*$",
+    re.M | re.S)
+_MD_HEAD_RX = re.compile(r"#{2,3}[ \t]+([A-Za-z_][A-Za-z0-9_.\-]*)")
+
+
+def _tool_names(tools):
+    """本次请求 tools 里的工具名集合（md 兜底只认这些名字）。"""
+    out = set()
+    for t in tools or []:
+        if not isinstance(t, dict):
+            continue
+        fn = t.get("function") if isinstance(t.get("function"), dict) else t
+        nm = fn.get("name")
+        if nm:
+            out.add(str(nm))
+    return out
+
+
+def _tool_props(tools):
+    """{工具名: 参数名集合} —— 「[工具] 名称 + key: value」行内块兜底只认这些参数名。"""
+    out = {}
+    for t in tools or []:
+        if not isinstance(t, dict):
+            continue
+        fn = t.get("function") if isinstance(t.get("function"), dict) else t
+        nm = fn.get("name")
+        if not nm:
+            continue
+        p = fn.get("parameters")
+        props = p.get("properties") if isinstance(p, dict) else None
+        out[str(nm)] = set(props.keys()) if isinstance(props, dict) else set()
+    return out
+
+
+_BR_HEAD_RX = re.compile(r"^[ \t]*\[工具\][ \t]+([A-Za-z_][A-Za-z0-9_.\-]*)[ \t]*$", re.M)
+_BR_KV_RX = re.compile(r"^[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*[:：][ \t]?(.*)$")
+
+
+def _parse_bracket_calls(text, names, props):
+    """2027-01-01 新会话实测的第三种写法：[工具] 名称 + 每行 `参数: 值`。
+
+    只在「名称在本次 tools 里、行首 key 是该工具的某个参数名」时才认。
+    """
+    names = names or ()
+    if not names:
+        return None, text
+    lines = text.split("\n")
+    calls, spans = [], []
+    i, n = 0, len(lines)
+    while i < n:
+        m = _BR_HEAD_RX.match(lines[i])
+        if not m or m.group(1) not in names:
+            i += 1
+            continue
+        name = m.group(1)
+        keys = (props or {}).get(name) or set()
+        start = i
+        i += 1
+        args, cur, buf = {}, None, []
+        while i < n and not _BR_HEAD_RX.match(lines[i]):
+            line = lines[i]
+            mm = _BR_KV_RX.match(line)
+            if mm and mm.group(1) in keys:
+                if cur is not None:
+                    args[cur] = "\n".join(buf).strip()
+                cur, buf = mm.group(1), [mm.group(2)]
+            elif cur is not None:
+                buf.append(line)
+            i += 1
+        if cur is not None:
+            args[cur] = "\n".join(buf).strip()
+        args = dict((k, v) for k, v in args.items() if v != "")
+        if not args:
+            continue  # 一个参数名都没对上，不当工具调用（防误伤）
+        calls.append({"name": name,
+                      "arguments": json.dumps(args, ensure_ascii=False)})
+        spans.append((start, i))
+    if not calls:
+        return None, text
+    drop = set()
+    for s0, e0 in spans:
+        drop.update(range(s0, e0))
+    rest = "\n".join(l for idx, l in enumerate(lines) if idx not in drop).strip()
+    return calls, rest
+
+
+def _parse_md_calls(text, names):
+    if not names:
+        return None, text
+    calls, spans = [], []
+    for m in _MD_TOOL_RX.finditer(text):
+        nm = m.group(1)
+        if nm not in names:
+            continue
+        try:
+            obj = json.loads(m.group(2).strip())
+        except Exception:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        calls.append({"name": nm, "arguments": json.dumps(obj, ensure_ascii=False)})
+        spans.append((m.start(), m.end()))
+    if not calls:
+        return None, text
+    pieces, last = [], 0
+    for s, e in spans:
+        pieces.append(text[last:s])
+        last = e
+    pieces.append(text[last:])
+    return calls, "".join(pieces).strip()
+
+
+def _tool_mark_pos(s):
+    """流式门控用：正文里第一个工具调用标记的位置（<tool_call>/DSML/### 工具名），没有 -1。"""
+    m = _TOOL_MARK_RX.search(s)
+    pos = m.start() if m else -1
+    names = getattr(_TOOL_TLS, "names", None) or ()
+    if names:
+        for rx in (_MD_HEAD_RX, _BR_HEAD_RX):
+            for mm in rx.finditer(s):
+                if mm.group(1) in names:
+                    if pos < 0 or mm.start() < pos:
+                        pos = mm.start()
+                    break
+    return pos
+
+# DeepSeek 原生 DSML 工具调用标记（2027-01-01 实测：模型会把工具调用写成正文里的这种
+# 文本，而不是 <tool_call> JSON）：
+#   <｜｜DSML｜｜ calls><｜｜DSML｜｜ invoke name="bash">
+#   <｜｜DSML｜｜ parameter name="command" string="true">...</｜｜DSML｜｜ parameter>
+#   </｜｜DSML｜｜ invoke></｜｜DSML｜｜ calls>
+# ｜ 是 U+FF5C 全角竖线；也兼容半角 |。
+# 2027-01-01 实测见过两种竖线数：<｜｜DSML｜｜ invoke ...> 与 <｜DSML｜ invoke ...>，都兼容。
+_DSML_TAG = r"[|｜]+\s*DSML\s*[|｜]+"
+_DSML_CALLS_RX = re.compile(
+    r"<\s*" + _DSML_TAG + r"\s*calls>(.*?)</\s*" + _DSML_TAG + r"\s*calls>", re.S)
+_DSML_INVOKE_RX = re.compile(
+    r"<\s*" + _DSML_TAG + r"\s*invoke\s+name=\"([^\"]+)\"\s*>(.*?)</\s*" + _DSML_TAG
+    + r"\s*invoke>", re.S)
+_DSML_PARAM_RX = re.compile(
+    r"<\s*" + _DSML_TAG + r"\s*parameter\s+name=\"([^\"]+)\"(?:\s+string=\"(true|false)\")?\s*>"
+    r"(.*?)</\s*" + _DSML_TAG + r"\s*parameter>", re.S)
+
+
+def _parse_dsml_calls(text):
+    """从正文里拆 DSML 工具调用块 → (calls 或 None, 去掉块后的正文)。"""
+    calls = []
+    for blk in _DSML_CALLS_RX.findall(text):
+        for m in _DSML_INVOKE_RX.finditer(blk):
+            args = {}
+            for pm in _DSML_PARAM_RX.finditer(m.group(2)):
+                pname, is_str, val = pm.group(1), pm.group(2), pm.group(3)
+                if is_str == "false":
+                    try:
+                        val = json.loads(val)
+                    except Exception:
+                        pass
+                args[pname] = val
+            calls.append({"name": m.group(1),
+                          "arguments": json.dumps(args, ensure_ascii=False)})
+    rest = _DSML_CALLS_RX.sub("", text).strip() if calls else text
+    return (calls or None), rest
+
+
+def _parse_tool_text(text):
+    """从模型正文里拆工具调用 → ([(name, arguments_str)] 或 None, 去掉标记后的正文)。
+
+    认两种格式：<tool_call>{...}</tool_call> 和 DeepSeek 原生 DSML 标记。
+    """
+    if not isinstance(text, str):
+        return None, text
+    if "<tool_call>" in text:
+        calls = []
+        for m in _TOOL_CALL_RX.finditer(text):
+            try:
+                obj = json.loads(m.group(1))
+            except Exception:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            fn = obj.get("function") if isinstance(obj.get("function"), dict) else obj
+            name = fn.get("name")
+            if not name:
+                continue
+            args = fn.get("arguments", {})
+            if not isinstance(args, str):
+                args = json.dumps(args, ensure_ascii=False)
+            calls.append({"name": str(name), "arguments": args})
+        if calls:
+            return calls, _TOOL_CALL_RX.sub("", text).strip()
+    if "DSML" in text:
+        return _parse_dsml_calls(text)
+    # 兜底：整个正文就是一段裸 JSON（一个对象或对象数组），也当工具调用收下。
+    # 只认「整条正文」是 JSON —— 混在普通回答里的裸 JSON 不猜（会误伤）。
+    st = text.strip()
+    if st.startswith("{") or st.startswith("["):
+        try:
+            obj = json.loads(st)
+        except Exception:
+            obj = None
+        items = obj if isinstance(obj, list) else ([obj] if isinstance(obj, dict) else [])
+        calls = []
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            fn = it.get("function") if isinstance(it.get("function"), dict) else it
+            name = fn.get("name")
+            if not name:
+                continue
+            args = fn.get("arguments", {})
+            if not isinstance(args, str):
+                args = json.dumps(args, ensure_ascii=False)
+            calls.append({"name": str(name), "arguments": args})
+        if calls:
+            return calls, ""
+    # 兜底：Markdown 代码块写法（### 工具名 + ```json {...}```），只认本次 tools 里的名字
+    md_calls, md_rest = _parse_md_calls(text, getattr(_TOOL_TLS, "names", None) or ())
+    if md_calls:
+        return md_calls, md_rest
+    br_calls, br_rest = _parse_bracket_calls(text,
+                                              getattr(_TOOL_TLS, "names", None) or (),
+                                              getattr(_TOOL_TLS, "props", None) or {})
+    if br_calls:
+        return br_calls, br_rest
+    return None, text
+
+
+def _calls_to_openai(calls):
+    return [{"id": "call_" + uuid.uuid4().hex[:24], "type": "function",
+             "function": {"name": c["name"], "arguments": c["arguments"]}} for c in calls]
+
+
+def apply_tool_text_result(obj):
+    """把回复正文里的 <tool_call> 拆成 tool_calls（原地改 obj）。返回是否有工具调用。"""
+    try:
+        ch = (obj.get("choices") or [])[0]
+        msg = ch.get("message") or {}
+    except Exception:
+        return False
+    if msg.get("tool_calls"):
+        return True
+    calls, rest = _parse_tool_text(msg.get("content") or "")
+    if not calls:
+        return False
+    msg["tool_calls"] = _calls_to_openai(calls)
+    msg["content"] = rest or None
+    ch["finish_reason"] = "tool_calls"
+    return True
+
+
+class _SSEResp(object):
+    """把一条 completion 伪装成 SSE 响应，给 stream_chunks 用（只有 tools 降级才走）。"""
+
+    def __init__(self, lines, hdrs=None):
+        self._lines = list(lines)
+        self.headers = hdrs if hdrs is not None else {}
+        self.status = 200
+
+    def readline(self):
+        return self._lines.pop(0) if self._lines else b""
+
+    def close(self):
+        pass
+
+
+def completion_to_sse(obj):
+    """把 completion 对象编成 SSE 行（bytes 列表）。"""
+    ch = (obj.get("choices") or [{}])[0]
+    msg = ch.get("message") or {}
+    out = []
+
+    def _emit(delta, finish=None, usage=None):
+        d = {"id": obj.get("id") or ("chatcmpl-" + uuid.uuid4().hex[:24]),
+             "object": "chat.completion.chunk",
+             "created": obj.get("created") or int(now()),
+             "model": obj.get("model") or "",
+             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+        if usage:
+            d["usage"] = usage
+        out.append(("data: " + json.dumps(d, ensure_ascii=False) + "\n\n").encode("utf-8"))
+
+    _emit({"role": "assistant"})
+    if msg.get("reasoning_content"):
+        _emit({"reasoning_content": msg["reasoning_content"]})
+    if msg.get("tool_calls"):
+        for i, tc in enumerate(msg["tool_calls"]):
+            _emit({"tool_calls": [{"index": i, "id": tc["id"], "type": "function",
+                                    "function": tc["function"]}]})
+    elif msg.get("content"):
+        _emit({"content": msg["content"]})
+    _emit({}, finish=ch.get("finish_reason") or "stop", usage=obj.get("usage"))
+    out.append(b"data: [DONE]\n\n")
+    return out
+
+
 def chat(ctx, body, client_key):
     pool, config, models = ctx["pool"], ctx["config"], ctx["models"]
     slot, name = resolve_slot(models, body.get("model"))
@@ -566,6 +925,22 @@ def chat(ctx, body, client_key):
     want_stream = bool(body.get("stream"))
     session_id = body.get("user") or body.get("session_id") or ""
     kw = dict((k, body.get(k)) for k in PASS_KEYS if k in body and k != "session_id")
+    # 2027-01-01 实测：上游对非空 `tools` 一律 403 4100406（对 Agent 工具文本的检测）。
+    # 把工具说明塞进 user 文本，模型按 <tool_call> 文本回，代理再拆回 tool_calls。
+
+    tools_in = body.get("tools") if isinstance(body.get("tools"), list) else None
+    if tools_in:
+        _TOOL_TLS.fallback = True
+        _TOOL_TLS.names = _tool_names(tools_in)
+        _TOOL_TLS.props = _tool_props(tools_in)
+        messages = inject_tools_text(messages, tools_in, body.get("tool_choice"))
+        kw.pop("tools", None)
+        kw.pop("tool_choice", None)
+        kw.pop("parallel_tool_calls", None)
+    else:
+        _TOOL_TLS.fallback = False
+        _TOOL_TLS.names = ()
+        _TOOL_TLS.props = {}
     # 思考档位收口：不传、传 none、传 off 都会让上游把整段推理写进正文（详见 _normalize_effort）。
     # 只对支持推理的槽位做 —— hy3 / 视觉档传了会被上游当非法参数。
     if _model_caps(models, slot).get("reasoning", True):
@@ -661,7 +1036,8 @@ def chat(ctx, body, client_key):
         sys.stderr.flush()
         return True
 
-    # 风控时换出票通道重试（只在本机真正可用的通道之间轮换，不换指纹、不换号）
+    # 风控时换出票通道重试（只在本机真正可用的通道之间轮换，不改指纹、不改号；
+    # 换不出通道或仍 4100404，才走下面的 _switch_account 切号）
     _skip_ch = []                 # 已试过并失败的通道
     _ch_tried = [0]
 
@@ -714,7 +1090,13 @@ def chat(ctx, body, client_key):
                             if new_acc is not None:
                                 acc = new_acc
                                 continue
-                    if st == 403 and _code_of(raw_err) == "4100406" and grd_level < guard_cap.MAX_LEVEL:
+                    err_code = _code_of(raw_err)
+                    if st == 403 and err_code == "4100406":
+                        sys.stderr.write("[guard] 4100406（流式）fp=%s level=%d %s\n"
+                                         % (grd_fp, grd_level,
+                                            guard_cap.shape(messages, tools_in)))
+                        sys.stderr.flush()
+                    if st == 403 and err_code == "4100406" and grd_level < guard_cap.max_level(ctx):
                         grd_level += 1
                         guard_cap.note_fail()
                         sys.stderr.write("[guard] 403 4100406 → 升级护栏到 level %d（流式）\n" % grd_level)
@@ -737,7 +1119,8 @@ def chat(ctx, body, client_key):
                         _record(ctx, client_key, name, slot, acc, {}, 0, True, st)
                         _rel()
                         _raise_risk_paused()
-                    if st == 403 and attempt == 1:
+                    if st == 403 and attempt == 1 and err_code != "4100406":
+                        # 4100406 是内容里确定性的拒收，护栏升满了再重试只是白等 1 秒
                         sys.stderr.write("[upstream] 403 首次命中，1.0s 后重试一次（流式）\n")
                         sys.stderr.flush()
                         time.sleep(1.0)
@@ -800,20 +1183,45 @@ def chat(ctx, body, client_key):
                         retried = {"budget_from": kw.get("max_tokens"), "budget_to": new_budget,
                                    "reason": "reasoning_ate_content"}
                         kw["max_tokens"] = new_budget
-                    payload = chat_cap.body(slot, messages, want_stream, **kw)
+                    payload = chat_cap.body(slot, messages, want_stream,
+                                            level=grd_level, ctx=ctx, **kw)
                     sys.stderr.write("[retry] 上游响应为空（finish=%s），重发一次%s\n"
                                      % ((json.loads(raw or b"{}").get("choices") or [{}])[0].get("finish_reason")
                                         if raw and not chat_cap.is_sse(hdrs, raw) else "?",
                                         "" if new_budget > 0 else "（预算不变）"))
                     sys.stderr.flush()
                     continue
+            if want_stream:
+                # tools 文本降级走的是非流式上游：把它编成 SSE 交给 stream_chunks
+                tobj = None
+                try:
+                    if chat_cap.is_sse(hdrs, raw or b""):
+                        tobj = aggregate_sse((raw or b"").decode("utf-8", "replace"))
+                    else:
+                        tobj = json.loads((raw or b"").decode("utf-8", "replace"))
+                except Exception:
+                    tobj = None
+                if isinstance(tobj, dict):
+                    apply_tool_text_result(tobj)
+                    if grd_level > 0:
+                        guard_cap.remember(ctx, grd_fp, grd_level)
+                        guard_cap.note_ok()
+                    return ("stream", name, slot, acc,
+                            _SSEResp(completion_to_sse(tobj), hdrs),
+                            {"budget_raised": raised})
             _rel()
             if grd_level > 0:
                 guard_cap.remember(ctx, grd_fp, grd_level)
                 guard_cap.note_ok()
             return ("json", name, slot, acc, raw, hdrs, ms, raised, retried, why)
 
-        if status == 403 and _code_of(raw) == "4100406" and grd_level < guard_cap.MAX_LEVEL:
+        err_code = _code_of(raw)
+        if status == 403 and err_code == "4100406":
+            sys.stderr.write("[guard] 4100406 fp=%s level=%d %s\n"
+                             % (grd_fp, grd_level,
+                                guard_cap.shape(messages, tools_in)))
+            sys.stderr.flush()
+        if status == 403 and err_code == "4100406" and grd_level < guard_cap.max_level(ctx):
             grd_level += 1
             guard_cap.note_fail()
             sys.stderr.write("[guard] 403 4100406 → 升级护栏到 level %d\n" % grd_level)
@@ -832,8 +1240,9 @@ def chat(ctx, body, client_key):
             _record(ctx, client_key, name, slot, acc, {}, 0, False, status)
             _rel()
             _raise_risk_paused()
-        if status == 403 and attempt == 1:
+        if status == 403 and attempt == 1 and err_code != "4100406":
             # 上游偶发 403（像 WAF/风控），换一次机会，不计罚分
+            # 4100406 是内容里确定性的拒收，护栏升满了再重试只是白等 1 秒
             sys.stderr.write("[upstream] 403 首次命中，1.0s 后重试一次\n")
             sys.stderr.flush()
             time.sleep(1.0)
@@ -869,6 +1278,8 @@ def build_json_response(ctx, name, slot, acc, raw, hdrs, ms, raised=False, retri
         except Exception:
             raise ApiError(502, "上游返回的不是 JSON：%s" % text[:160], "bad_upstream", "server_error")
     obj["model"] = name
+    if _tools_fallback_on():
+        apply_tool_text_result(obj)
     obj["id"] = obj.get("id") or ("chatcmpl-" + uuid.uuid4().hex[:24])
     obj["created"] = obj.get("created") or int(now())
     obj["_marvis"] = _marvis_meta(hdrs, slot, acc, ms)
@@ -934,12 +1345,238 @@ def aggregate_sse(text):
     return out
 
 
+def _stream_chunks_tools(ctx, name, slot, acc, resp, client_key="", t0=None):
+    """tools 文本降级时的流式转发：对 content 做门控（见 stream_chunks 注释）。
+
+    · unknown：开头可能是工具调用（<tool_call> / DSML / 裸 JSON）还是普通文本 —— 攒着看
+    · text   ：不是，立刻按真流式发出去；之后若中途遇到工具标记会切 tool 模式
+    · tool   ：是，攒到流结束，_parse_tool_text 解析成 tool_calls 再发
+    """
+    rid = "chatcmpl-" + uuid.uuid4().hex[:24]
+    created = int(now())
+    t0 = t0 or now()
+    first = True
+    chars = 0
+    first_ms = None
+    reason_chars = 0
+    usage_latest = None
+    tusage = None
+    tfinish = None
+    saw_finish = False
+    saw_tool_calls = False
+    stream_status = 0
+    upstream_done = False
+    tmode = "unknown"
+    tpend = ""
+    tbuf = ""
+
+    def _mk(delta, finish=None, usage=None):
+        nonlocal first
+        if first:
+            delta = dict(delta)
+            delta.setdefault("role", "assistant")
+            first = False
+        d = {"id": rid, "object": "chat.completion.chunk", "created": created,
+             "model": name,
+             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+        if usage:
+            d["usage"] = usage
+        return "data: " + json.dumps(d, ensure_ascii=False) + "\n\n"
+
+    def _emit_text(t):
+        """发一段文本 content（返回要 yield 的字符串列表，并更新统计）"""
+        nonlocal chars, first_ms
+        if not t:
+            return []
+        chars += len(t)
+        if first_ms is None:
+            first_ms = int((now() - t0) * 1000)
+        live.tick_chars(rid, chars + reason_chars, name, acc["id"])
+        return [_mk({"content": t})]
+
+    live.begin(rid, name, acc["id"])
+    try:
+        for kind, data in chat_cap.iter_sse(resp):
+            if kind == "done":
+                upstream_done = True
+                break
+            if kind in ("timeout", "error"):
+                stream_status = 502
+                break
+            if kind in ("ping", "other"):
+                continue
+            try:
+                obj = json.loads(data)
+            except Exception:
+                continue
+            obj["id"] = rid
+            obj["model"] = name
+            obj["created"] = created
+            if obj.get("usage"):
+                usage_latest = obj["usage"]
+                tusage = obj["usage"]
+            ch0 = (obj.get("choices") or [{}])[0]
+            d = ch0.get("delta") or {}
+            piece = d.get("content") if isinstance(d.get("content"), str) else ""
+            if d.get("reasoning_content"):
+                reason_chars += len(d["reasoning_content"])
+                if first_ms is None:
+                    first_ms = int((now() - t0) * 1000)
+                live.tick_chars(rid, chars + reason_chars, name, acc["id"])
+            if ch0.get("finish_reason"):
+                saw_finish = True
+                tfinish = ch0.get("finish_reason")
+            # 非 content 的 delta（reasoning 等）：照发
+            d_rest = {k: v for k, v in d.items() if k != "content"}
+            if d_rest:
+                if first:
+                    d_rest = dict(d_rest)
+                    d_rest.setdefault("role", "assistant")
+                    first = False
+                ch0["delta"] = d_rest
+                yield "data: " + json.dumps(obj, ensure_ascii=False) + "\n\n"
+            # content 走门控
+            if piece:
+                tpend += piece
+                outs = []
+                while True:
+                    if tmode == "tool":
+                        tbuf += tpend
+                        tpend = ""
+                        break
+                    if tmode == "unknown":
+                        st = tpend.lstrip()
+                        if not st:
+                            break
+                        if _TOOL_MARK_RX.match(st):
+                            tmode = "tool"
+                            tbuf = tpend
+                            tpend = ""
+                            break
+                        # Markdown 代码块写法（### 工具名 + ```json）也算工具标记
+                        if _tool_mark_pos(st) == 0:
+                            tmode = "tool"
+                            tbuf = tpend
+                            tpend = ""
+                            break
+                        if st[0] in "{[":
+                            # 可能是裸 JSON —— 等流结束再判
+                            break
+                        if len(st) >= 16:
+                            tmode = "text"
+                            outs.append(tpend)
+                            tpend = ""
+                        break
+                    # text 模式：找工具标记
+                    mp = _tool_mark_pos(tpend)
+                    if mp >= 0:
+                        pre = tpend[:mp]
+                        if pre:
+                            outs.append(pre)
+                        tbuf = tpend[mp:]
+                        tpend = ""
+                        tmode = "tool"
+                        break
+                    if len(tpend) > 32:
+                        outs.append(tpend[:-24])
+                        tpend = tpend[-24:]
+                    break
+                for t in outs:
+                    for line in _emit_text(t):
+                        yield line
+        # ---- 收尾：把门控里剩下的内容处理掉 ----
+        rest_text = tbuf if tmode == "tool" else tpend
+        calls, remain = _parse_tool_text(rest_text) if rest_text else (None, "")
+        if calls:
+            if remain:
+                for line in _emit_text(remain):
+                    yield line
+            for i, tc in enumerate(_calls_to_openai(calls)):
+                tc = dict(tc)
+                yield _mk({"tool_calls": [{"index": i, "id": tc["id"], "type": "function",
+                                            "function": tc["function"]}]})
+            saw_tool_calls = True
+            yield _mk({}, finish="tool_calls", usage=tusage)
+            saw_finish = True
+        else:
+            for line in _emit_text(rest_text or ""):
+                yield line
+            if tfinish:
+                yield _mk({}, finish=tfinish, usage=tusage)
+                saw_finish = True
+        if not upstream_done:
+            if stream_status == 0 and (saw_finish or usage_latest):
+                upstream_done = True
+            else:
+                if stream_status == 0:
+                    stream_status = 502
+                try:
+                    ctx["pool"].on_server_error(acc["id"])
+                except Exception:
+                    pass
+                return
+        if chars == 0 and reason_chars == 0 and not saw_tool_calls:
+            stream_status = 502
+            try:
+                ctx["pool"].on_server_error(acc["id"])
+            except Exception:
+                pass
+            err = {"error": {"message": "上游返回空响应（既无正文也无工具调用），请重试",
+                             "type": "upstream_error", "code": "empty_completion"}}
+            yield "data: " + json.dumps(err, ensure_ascii=False) + "\n\n"
+            yield "data: [DONE]\n\n"
+            return
+        stream_status = 200
+        ctx["pool"].on_success(acc["id"])
+        yield "data: [DONE]\n\n"
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+        try:
+            est = chars // 2 + reason_chars // 2
+            if usage_latest:
+                u = dict(usage_latest)
+                u.setdefault("completion_tokens", est)
+                u["total_tokens"] = int(u.get("prompt_tokens") or 0) + int(u.get("completion_tokens") or 0)
+            else:
+                u = {"completion_tokens": est, "total_tokens": est,
+                     "completion_tokens_details": {"reasoning_tokens": reason_chars // 2}}
+            total_ms = int((now() - t0) * 1000)
+            _record(ctx, client_key, name, slot, acc, u, total_ms, True,
+                    stream_status,
+                    actual_model=(resp.headers.get("Marvis-Actual-Model") or "") if resp else "",
+                    ttft_ms=first_ms or 0)
+        except Exception:
+            pass
+        try:
+            real_tokens = (usage_latest or {}).get("completion_tokens")
+            decode_ms = None
+            if first_ms is not None:
+                decode_ms = max(0, int((now() - t0) * 1000) - first_ms)
+            live.end(rid, chars + reason_chars, real_tokens, name, decode_ms=decode_ms)
+        except Exception:
+            pass
+        try:
+            ctx["pool"].release(acc["id"])
+        except Exception:
+            pass
+
+
 def stream_chunks(ctx, name, slot, acc, resp, client_key="", t0=None):
     """逐块转发上游 SSE，并把 id/model 改写成对外的。
 
     客户端断连时（serve 层捕获 BrokenPipe 后 close 本生成器）会走到 finally：
     关掉上游连接 → 上游请求被中止，不会在后台继续跑完。
+
+    tools 文本降级（_tools_fallback_on）时转 _stream_chunks_tools：那边对 content 做门控，
+    不会把 <tool_call> 标记原样漏给客户端。
     """
+    if _tools_fallback_on():
+        # stream_chunks 是生成器函数：直接 return 另一个生成器不会转发，必须 yield from
+        yield from _stream_chunks_tools(ctx, name, slot, acc, resp, client_key, t0)
+        return
     rid = "chatcmpl-" + uuid.uuid4().hex[:24]
     created = int(now())
     t0 = t0 or now()

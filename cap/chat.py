@@ -126,7 +126,7 @@ def headers(account, config, ext=None, meta=None, skip_channels=()):
 
 
 def body(slot, messages, stream=False, level=0, ctx=None, **kw):
-    """level 是护栏等级（0 只跑规则、1 注 U+2060、2 加前缀、3 system 降级）。"""
+    """level 是护栏等级（0 只跑规则、1 再跑 policy 的下一步，如 hello_swap）。等级由 sanitize.json 的 policy 长度决定。"""
     messages, _rep = guard_cap.apply(messages, level, ctx)
     out = {"model": slot, "messages": messages, "stream": bool(stream)}
     for k in PASS_KEYS:
@@ -444,7 +444,11 @@ def probe_slot(account, config, slot, timeout=45):
     """
     slot = (slot or "").strip() or "main-auto"
     t0 = time.time()
-    payload = {"model": slot, "messages": [{"role": "user", "content": "1"}],
+    # 探针不走 guard.apply，得自己带上上游现在唯一放行的 system=Hello；
+    # 只发 user 消息上游一律 403 4100406，会导致 9 个槽位全部探不通。
+    payload = {"model": slot,
+               "messages": [{"role": "system", "content": guard_cap.HELLO_SYSTEM},
+                            {"role": "user", "content": "1"}],
                "max_tokens": 1, "stream": False}
     meta = request_meta(slot)
     try:
@@ -486,7 +490,10 @@ def probe(account, config, timeout=30):
     「永远失败」，看不出账号到底还活着没有（2026-11-30 修）。
     """
     t0 = time.time()
-    payload = {"model": "main-auto", "messages": [{"role": "user", "content": "1"}],
+    # 同样不走 guard.apply，必须自带 system=Hello（上游只放行这一种 system）。
+    payload = {"model": "main-auto",
+               "messages": [{"role": "system", "content": guard_cap.HELLO_SYSTEM},
+                            {"role": "user", "content": "1"}],
                "max_tokens": 1, "stream": False}
     meta = request_meta("main-auto")
     status, hdrs, raw = 0, None, b""

@@ -6,13 +6,15 @@
 每隔几秒再去敲一次门，只会把解封时间往后推。实测（2026-11-27 06:08 起）六个
 不同 openid、六个不同 guid、连自编 QIMEI36 都一起 403，说明这已经不是单账号问题。
 
-自愈顺序（2026-12-29 修订，见 api/openai.py 的 chat()）：
-  1. 按 id 顺序切到池里下一个正常号（`risk_switch_account`）；
-  2. 仍 4100404 → 认为不是单账号问题（出口 IP/环境级），池内整体暂停
+自愈顺序（见 api/openai.py 的 chat()）：
+  1. 先换出票通道重试（`risk_rotate_channel`，默认 true；只在本机真正可用的通道之间轮换）；
+  2. 仍 4100404 → 按 id 顺序切到池里下一个正常号重试一次（`risk_switch_account`，默认 true）；
+  3. 再 4100404 → 认为不是单账号问题（出口 IP/环境级），池内整体暂停
      `risk_pause_sec`（默认 900 秒）。
 
 历史上删掉的两步：「补发设备头」（`send_marvis_ext` 后与首发逐字节相同）、
-「换设备码」（依赖已移除的生成器，其配置键 `risk_rotate_*` 一并删除）。
+「换设备码」（依赖已移除的生成器，其配置键 `risk_rotate_qimei` /
+`risk_rotate_wait_sec` 一并删除；`risk_rotate_channel` 仍在用，不是一批）。
 
 暂停期间请求直接返回 503，不碰上游。到期自动恢复；也可以在控制台按「恢复」立即解除
 （POST /admin/risk/resume）。

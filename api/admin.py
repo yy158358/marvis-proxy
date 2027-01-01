@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""管理面：加号（出链接 / 收回填）、账号池、用量、清理。只监听 127.0.0.1。"""
+"""管理面：加号（出链接 / 收回填）、账号池、用量、清理。
+
+本身不是服务入口——全部 /admin/* 由 serve.py 路由进来，监听地址与 admin_token
+也由那边（config.json 的 host / admin_token）决定。
+"""
 import json
 import os
 import sys
@@ -190,7 +194,11 @@ def accounts(ctx, body=None, detail=False):
 
 # ---------------- 路由视角 ----------------
 def routing(ctx):
-    """路由视角：只有一个在岗号，不会轮换（2026-12-02 删掉自动轮换后重写）。
+    """路由视角：只有一个在岗号，不做自动轮换（2026-12-02 删掉自动轮换后重写）。
+
+    唯一的例外是 403/4100404 风控自愈：api/openai.py 会按 id 顺序切到池里下一个
+    正常号重试一次（risk_switch_account，默认 true）。除此之外所有请求都走
+    active_account_id 那个号。
 
     回包保留 ``accounts`` / ``last_hop`` / ``totals`` 三个键，概览页只用到这些：
     每个号的身份摘要、在途数、可用性，以及「最后一轮请求落在谁身上」。
@@ -277,7 +285,7 @@ def routing(ctx):
             "id": "manual",
             "name": "固定号（手动）",
             "rules": ["所有请求都走「在岗」那个号（控制台「账号池」可切换）",
-                      "401/403/429 原样返回，不自动换号"],
+                      "401 先刷新 token 重试一次；403/4100404 风控时切到下一个正常号重试一次；429 不换号"],
             "capacity": cap,
             "chain": [],
         },
@@ -466,8 +474,11 @@ def _qimei_trace_worker(ctx, slots):
                 chs = T.gen_challenges(paths, 3)
                 probes = []
                 for ch in chs:
+                    # 不走 guard.apply，得自带 system=Hello —— 上游只放行这一种 system，
+                    # 只发 user 会一律 403 4100406（模型指纹检测就全挂了）。
                     payload = {"model": slot,
-                               "messages": [{"role": "user", "content": ch["prompt"]}],
+                               "messages": [{"role": "system", "content": guard_cap.HELLO_SYSTEM},
+                                            {"role": "user", "content": ch["prompt"]}],
                                "max_tokens": 32768, "stream": False}
                     meta = chat_cap.request_meta(slot)
                     st, hdrs, raw, ms = chat_cap.call(acc, config, payload, 400, meta=meta)
@@ -493,17 +504,27 @@ def _qimei_trace_worker(ctx, slots):
         _QIMEI_TRACE_STATE["running"] = False
 
 
-def start_qimei_trace(ctx, slots=None):
-    """槽位探测完之后调用：有 node 就后台补跑指纹置信度，没 node 就跳过。
+def start_qimei_trace(ctx, slots=None, force=False):
+    """启动一轮模型指纹（置信度）检测，后台线程跑。
+
+    自动路径（force=False，槽位探测之后调用）：尊重 qimei_trace_auto 开关和到期时间
+    qimei_trace_interval_hours，没到期就跳过。
+    手动路径（force=True，控制台「置信度检测」按钮）：这两个都忽略，立刻测 ——
+    只要求有 node（算法是 JS）。没给 slots 就测 models.json 里的全部槽位。
 
     返回 {"ran": bool, "why": str, "slots": [...]}，不抛异常（探测不能被它带崩）。
     """
     config = ctx.get("config") or {}
-    if not config.get("qimei_trace_auto", True):
+    if not force and not config.get("qimei_trace_auto", True):
         return {"ran": False, "why": "qimei_trace_auto=false"}
     if not qimei_trace_node():
         return {"ran": False, "why": "没有 node（指纹算法是 JS，装了 node 才会自动测）"}
-    todo = qimei_trace_due(ctx, slots)
+    if force:
+        todo = [str(x) for x in (slots or []) if str(x or "").strip()]
+        if not todo:
+            todo = list(slot_order(ctx.get("models") or {}))
+    else:
+        todo = qimei_trace_due(ctx, slots)
     if not todo:
         return {"ran": False, "why": "指纹还在有效期"}
     with _QIMEI_TRACE_GUARD:
@@ -515,6 +536,27 @@ def start_qimei_trace(ctx, slots=None):
                          name="qimei-trace", daemon=True)
     t.start()
     return {"ran": True, "slots": todo}
+
+
+def qimei_trace_now(ctx, body=None):
+    """控制台「置信度检测」按钮：立刻跑一轮指纹检测（不看自动开关和间隔）。
+
+    槽位优先用上次探测「通」的那些；还没有探测结果（或全失败）就按 models.json 的槽位全测。
+    """
+    body = body or {}
+    raw = body.get("slots")
+    slots = None
+    if isinstance(raw, list) and raw:
+        slots = [str(x).strip() for x in raw if str(x or "").strip()]
+    if not slots:
+        probe = load_slot_probe(ctx)
+        ok = [x.get("slot") for x in (probe.get("slots") or [])
+              if x.get("ok") and x.get("slot")]
+        slots = ok or list(slot_order(ctx.get("models") or {}))
+    res = start_qimei_trace(ctx, slots, force=True)
+    out = {"ok": bool(res.get("ran")), "slots": slots}
+    out.update(res)
+    return out
 
 
 def qimei_trace_status(ctx):
@@ -736,11 +778,13 @@ def _probe_slots_locked(ctx, auto, extras=None):
         _save_slot_probe(ctx, res)
     except OSError as e:
         res["warning"] = "结果没写进 %s：%s" % (_slot_probe_path(ctx), e)
-    # 探测完顺手补跑模型指纹置信度（有 node 才跑，后台线程，不阻塞这次响应）
-    try:
-        res["qimei_trace"] = start_qimei_trace(ctx, [x["slot"] for x in keep if x.get("ok")])
-    except Exception as e:
-        res["qimei_trace"] = {"ran": False, "why": "启动失败：%r" % (e,)}
+    if auto:
+        # 自动探测（启动/定时）：到点就顺手补跑置信度检测，有 node 才跑（后台线程，不阻塞）。
+        # 手动点「重新探测」不再顺带跑 —— 置信度检测在页面上是独立的按钮。
+        try:
+            res["qimei_trace"] = start_qimei_trace(ctx, [x["slot"] for x in keep if x.get("ok")])
+        except Exception as e:
+            res["qimei_trace"] = {"ran": False, "why": "启动失败：%r" % (e,)}
     return res
 
 
@@ -1223,7 +1267,7 @@ def health(ctx):
         "accounts": pool.counts(),
         "accounts_expiring": len([r for r in rows if r.get("expiry_warn")]),
         "accounts_expired": pool.counts().get("expired", 0),
-        # 选号模式固定 manual：只用 active_account_id（在岗号），不自动换号
+        # 选号模式固定 manual：只用 active_account_id（在岗号）；唯一例外是 4100404 风控自愈会切号
         "account_mode": "manual",
         "active_account": pool.current_id(),
         "models": [a["name"] for a in ctx["models"].get("aliases") or []],
@@ -1276,9 +1320,10 @@ def _bind_brief(ctx):
 def _uskey_brief():
     """出票后端一览。ticket ok=False 时上游必 403，看这里就能定位。
 
-    Windows 上当前唯一可用的通道是 official（Official.exe 常驻 worker）；
-    pure / local / phone / qemu 的探测结果在 Windows 上恒为 False（保留给其它平台）。
-    selected 是配置值（auto / official / pure / local / phone / qemu），
+    channels 是各通道在本机的探测结果，取决于本机资产（原生二进制/垫片/.so），不是按平台
+    写死的：pure（纯 Python）在任何平台都可用；official 需要 Windows 客户端原生二进制；
+    local 需要 Android libqimei；qemu 只在 x86_64 Linux 上（用 qemu-user 跑 aarch64 mint_uk）；phone 通道已移除。
+    selected 是配置值（auto / official / pure / local / qemu），
     last 是各通道最近一次出票成败。
     """
     try:
@@ -1306,8 +1351,38 @@ def _uskey_brief():
         dead = [k for k, v in (det or {}).items() if not v]
         out["error"] = (
             "无可用出票通道（%s 全不可用），出票会失败（503 / uskey_ticket_failed）。"
-            "逐条原因见 channels / *_err 字段。" % ("、".join(dead) or "official、pure、local、phone、qemu")
+            "逐条原因见 channels / *_err 字段。" % ("、".join(dead) or "official、pure、local、qemu")
         )
+    return out
+
+
+def uskey_backend_set(ctx, body=None):
+    """切换出票（uskey）通道：日志页「出票通道」复选框用。
+
+    body {"backend": "auto|local|pure|qemu|official"}。
+    只接受 auto 与当前平台实测可用的通道（status()["detail"] 为真）。
+    写 config.json 的 uskey_backend，并调 uskey.set_backend() 让当前进程立即生效；
+    重启后按 config 的 uskey_backend 走（set_backend 只是本进程最高优先级）。
+    """
+    name = str((body or {}).get("backend") or "").strip().lower()
+    if name not in uskey_cap.BACKENDS:
+        raise AdminError(400, "未知通道 %r，可选：%s"
+                         % (name, ", ".join(uskey_cap.BACKENDS)))
+    if name != "auto":
+        try:
+            st = uskey_cap.status() or {}
+        except Exception:
+            st = {}
+        if not (st.get("detail") or {}).get(name):
+            raise AdminError(400, "通道 %s 在当前平台不可用" % name)
+    _save_config_keys({"uskey_backend": name})
+    ctx["config"]["uskey_backend"] = name
+    try:
+        uskey_cap.set_backend(name)
+    except Exception as e:          # 理论上不会：上面已校验过 name
+        raise AdminError(500, "切换失败：%s" % str(e)[:120])
+    out = {"ok": True, "backend": name}
+    out.update({"uskey": _uskey_brief()})
     return out
 
 
@@ -1612,15 +1687,21 @@ def sanitize_info(ctx):
     rules = [{"id": r["id"], "where": r["where"], "pattern": r["rx"].pattern,
               "replace": r["replace"]} for r in cfg["rules"]]
     plans = []
+    global_level = 0
     try:
         rows = ctx["store"].q(
             "SELECT fp, level, rule_ver, updated_at FROM sanitize_plan ORDER BY updated_at DESC LIMIT 50")
-        plans = [{"fp": r["fp"], "level": r["level"], "rule_ver": r["rule_ver"],
-                  "updated": iso(r["updated_at"])} for r in rows]
+        for r in rows:
+            if r["fp"] == guard_cap.GLOBAL_FP:
+                global_level = r["level"]
+                continue
+            plans.append({"fp": r["fp"], "level": r["level"], "rule_ver": r["rule_ver"],
+                          "updated": iso(r["updated_at"])})
     except Exception:
         pass
     return {"ok": True, "path": cfg["path"], "rule_ver": cfg["mtime"],
             "policy": cfg["policy"], "rules": rules, "plans": plans,
+            "global_level": global_level,
             "stats": guard_cap.stats()}
 
 
@@ -1732,7 +1813,7 @@ def _save_config_keys(keys):
 def qimei_cloud_status(ctx):
     """本地优先：只看原生库与 token；线上可达性只作参考，不阻塞。
 
-    线上探测需要 Actions:read，而实际出票只用到 Actions:write（dispatch）+ 读日志，
+    线上探测需要 Actions:read，而实际云端产指纹只用到 Actions:write（dispatch）+ 读日志，
     所以线上探测 403 并不代表不能用 —— 不当阻塞条件。
     """
     from cap import qimei_cloud
@@ -1766,7 +1847,7 @@ def qimei_cloud_status(ctx):
     except Exception as e:
         online = {"checked": False, "ok": None, "reason": str(e)[:120]}
 
-    # 能否出票：授权 + 仓库 + （本地有原生库 或 线上已有 bins）
+    # 能否云端产指纹：授权 + 仓库 + （本地有原生库 或 线上已有 bins）
     has_native = bool(native_dir)
     has_bins = bool(online_bins.get("present"))
     ready = has_token and bool(repo) and (has_native or has_bins)
@@ -1922,3 +2003,44 @@ def update_info(ctx):
             except Exception:
                 pass
             return _resp(bool(cache.get("latest")), "检查更新失败：%s" % cache["err"], True)
+
+
+# ---------------- 文本护栏探针 ----------------
+_GUARD_PROBE_TEXT = "You are a helpful assistant."   # 普通 system 文本；放行它 = 不再需要 hello_swap
+
+
+def guard_probe(ctx):
+    """发一发普通 system 请求，看上游是否仍 403 / 4100406（决定要不要把策略记忆清回 level 0）。
+
+    200        → 上游已放行普通 system → 清空 sanitize_plan（回 level 0，system 语义拿回来）
+    403 4100406 → 仍拦 → 保持现状
+    其它       → 不判
+    """
+    pool, config = ctx["pool"], ctx["config"]
+    row = _probe_account(pool)
+    if row is None:
+        return {"ran": False, "why": "池里没有账号"}
+    acc = {"openid": row["openid"], "access_token": row["access_token"],
+           "guid": row["guid"], "login_type": row["login_type"],
+           "qimei36": row["qimei36"]}
+    slot = "main-auto"
+    payload = {"model": slot, "max_tokens": 1, "stream": False,
+               "messages": [{"role": "system", "content": _GUARD_PROBE_TEXT},
+                            {"role": "user", "content": "1"}]}
+    try:
+        st, _hdrs, raw, ms = chat_cap.call(acc, config, payload, 45,
+                                           meta=chat_cap.request_meta(slot))
+    except Exception as e:
+        return {"ran": True, "status": 0, "error": str(e)[:160]}
+    code = ""
+    try:
+        code = (json.loads((raw or b"").decode("utf-8", "replace")) or {}).get("code") or ""
+    except Exception:
+        pass
+    out = {"ran": True, "status": st, "code": code, "ms": ms}
+    if st == 200:
+        n = guard_cap.reset_plans(ctx)
+        out.update({"demoted": True, "cleared": n.get("removed")})
+    elif st == 403 and str(code) == "4100406":
+        out["blocked"] = True
+    return out

@@ -219,7 +219,7 @@ MARVIS_QIMEI36=<36位十六进制> docker compose -f deploy/docker/docker-compos
 | `admin_token` | `""` | 管理令牌；留空时本机免鉴权 |
 | `marvis_qimei36` | `""` | 全局设备指纹（真值，由配置文件传入；源码/模板不写死）；某个账号的 `accounts.qimei36` 为空时回退到这里 |
 | `auto_qimei36` | `true` | 加号时从真值池（`data/qimei36_pool_pc.json` / `qimei36_pool.json`）自动分配一枚未占用的真值；池空则留空回退全局值 |
-| `uskey_backend` | `auto` | `auto` / `official` / `pure` / `local` / `qemu` / `phone`。`auto` 的顺序：Windows = `pure` → `official` → `local` → `qemu` → `phone`（默认先 `pure`：票内 qimei 就是传入的账号 qimei36，和请求头一致；`official` 的票内 qimei 恒为本机值 `config.marvis_qimei36`，只作兜底）；Linux/Android = `local` → `pure` → `qemu` → `phone` → `official` |
+| `uskey_backend` | `auto` | `auto` / `official` / `pure` / `local` / `qemu`。`auto` 的顺序：Windows = `pure` → `official` → `local` → `qemu`（默认先 `pure`：票内 qimei 就是传入的账号 qimei36，和请求头一致；`official` 的票内 qimei 恒为本机值 `config.marvis_qimei36`，只作兜底）；Linux/Android = `local` → `pure` → `qemu` → `official`。（`phone` 通道已移除：不读 qimei36，票内 qimei 与请求头对不上） |
 | `shim_dir` | `""` | 垫片目录，空 = 按候选顺序自动探测 |
 | `active_account_id` | `null` | 在岗账号；`null` = 用编号最小的启用号 |
 | `image_sizes` | `[512,768,1024,1280]` | 正方形生图允许的边长 |
@@ -319,7 +319,7 @@ magpie import "magpie://import?name=Marvis%20Proxy&id=marvis-proxy&chat=http%3A%
 仓库放在 `/sdcard`（FUSE，noexec）。挪到 `/opt`、`$HOME` 这类真实文件系统再跑。
 
 **一个号能一直用吗，多号怎么排**
-服务端不轮换、不自动换号：所有请求都走控制台里「在用」的那个号。
+服务端不做自动轮换：所有请求默认都走控制台里「在用」的那个号（唯一例外：上游回 403/4100404 风控时，会先换出票通道、再切到下一个正常号各重试一次，最后才整池暂停）。
 推荐用法是**先用一个号，打满了或不可用了，再手动切到下一个**——多号来回切更容易被上游盯上。
 某个号被限之后，观察到的规律是大约 24 小时起步、再次发生要 48 小时左右，中间偶有短暂窗口；这不是保证。
 
@@ -384,7 +384,7 @@ magpie import "magpie://import?name=Marvis%20Proxy&id=marvis-proxy&chat=http%3A%
 ③ 一个能读写该仓库的 GitHub 授权（设备码即可，不需要建 PAT）
 ```
 
-**换机器时**：仓库里已有 `bins-pack.tgz` 就不需要再装客户端 —— 点「检查仓库」看到「已有原生库 5.0 MB」，直接能用。
+**换机器时**：仓库里已有 `bins-pack.tgz` 就不需要再装客户端 —— 点「检查仓库」看到「已有原生库 5.0 MB」，就能直接云端产 qimei36。
 
 ### 加号时的分配规则
 
@@ -428,7 +428,7 @@ GET  /admin/github/login                  网页 OAuth 跳转（需配 client_se
 上游回 `403 / 4100404` 时按这个顺序处理：
 
 ```
-① 换出票通道   local → pure → qemu → phone（只在本机真正可用的通道之间轮换）
+① 换出票通道   local → pure → qemu → official（只在本机真正可用的通道之间轮换）
                不换指纹、不换号 —— 换通道出去的是同一枚 qimei36，
                若风控针对的是票的某个特征，换通道可能绕过去
 ② 换账号       按 id 顺序切到池里下一个正常号

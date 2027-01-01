@@ -11,9 +11,9 @@
     服务端会把它当成一台新设备，签发一枚新的 qimei36。
 
 配置（config.json 或环境变量）：
-    qimei_gh_repo   默认 yy158358/kvm-probe
+    qimei_gh_repo   你的仓库（用户名/仓库名），没有默认值，必须自己填
     qimei_gh_token  GitHub PAT（需要 repo + workflow 权限）；不填则用 gh CLI 的登录态
-    qimei_gh_wf     默认 qimei-probe.yml
+    qimei_gh_wf     默认 qimei-fast.yml
     qimei_gh_stage  默认 grab3
 """
 import json
@@ -422,7 +422,7 @@ def setup(config=None, repo_name="runtime-bins", recreate=False, verbose=False,
     if have_bins:
         return {"ok": True, "repo": full, "steps": steps, "missing_native": [],
                 "bins_reused": True, "mode": "reused",
-                "message": "仓库里已有原生库，直接可用（这台机器不需要原生库）"}
+                "message": "仓库里已有原生库，云端产指纹可直接用（这台机器不需要原生库）"}
 
     # 5) 原生库打包
     pack, missing = build_binpack()

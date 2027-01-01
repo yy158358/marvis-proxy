@@ -65,7 +65,7 @@ export default {
           <span class="readout-note">真正的路由目的地</span></div>
         <div class="readout"><span class="readout-label">指纹已测</span>
           <span class="readout-value"><span class="rv-main">0</span><span class="readout-unit">/ ${models.length}</span></span>
-          <span class="readout-note">${fpWorst ? `数字指纹比对 · 最低 ${(100 * (fpWorst.confidence || 0)).toFixed(1)}%` : '还没测（探测槽位后自动跑）'}</span></div>
+          <span class="readout-note">${fpWorst ? `数字指纹比对 · 最低 ${(100 * (fpWorst.confidence || 0)).toFixed(1)}%` : '还没测（点「置信度检测」）'}</span></div>
         <div class="readout"><span class="readout-label">最大上下文</span>
           <span class="readout-value"><span class="rv-main">0</span></span>
           <span class="readout-note">按厂商公开规格填</span></div>
@@ -102,6 +102,7 @@ export default {
         : '还没探测过：等启动后的第一轮自动探测，或点右边的按钮';
 
       const probeBtn = h(`<button class="btn btn-ghost btn-sm" id="probe-slots">${probedAt ? '重新探测' : '探测槽位'}</button>`);
+      const traceBtn = h(`<button class="btn btn-ghost btn-sm" id="trace-models" title="立刻跑一轮模型指纹（置信度）比对，不看自动开关和间隔">置信度检测</button>`);
 
       const slotList = h(`<div class="slot-grid">
         ${Array.from(bySlot.entries()).map(([slot, list]) => {
@@ -149,8 +150,10 @@ export default {
             <div class="slot-fp">${fph && fph.model
               ? `<span class="slot-fp-model mono" title="${esc(fpTitle)}">${esc(fph.model)}</span>`
               : '<span class="cell-mute">指纹未测</span>'}</div>
-            <div class="slot-meta">真实模型  ${real}</div>
-            ${when ? `<div class="slot-when">${when}</div>` : ''}
+            <div class="slot-foot">
+              <span class="slot-meta">真实模型  ${real}</span>
+              ${when ? `<span class="slot-when">${when}</span>` : ''}
+            </div>
           </div>`;
         }).join('')}
       </div>`);
@@ -237,6 +240,7 @@ export default {
         <span class="shead-label">槽位 → 真实模型</span><span class="shead-rule"></span>
         <span class="shead-meta" id="probe-meta">${esc(metaText)}</span>
       </div>`);
+      head.appendChild(traceBtn);
       head.appendChild(probeBtn);
 
       root.appendChild(strip);
@@ -254,6 +258,38 @@ export default {
       </div>`);
       listCard.appendChild(table);
       root.appendChild(listCard);
+
+      traceBtn.addEventListener('click', async () => {
+        traceBtn.disabled = true;
+        const old = traceBtn.textContent;
+        traceBtn.textContent = '检测中…';
+        try {
+          const r = await api.post('/admin/models/trace', {});
+          if (!r.ran) {
+            toast(r.why || '没能启动置信度检测', 'warn');
+            traceBtn.disabled = false;
+            traceBtn.textContent = old;
+            return;
+          }
+          let st = {};
+          for (let i = 0; i < 450; i++) {
+            await new Promise((ok) => setTimeout(ok, 2000));
+            const hh = await api.get('/health');
+            st = (hh && hh.qimei_trace) || {};
+            if (!st.running) break;
+            traceBtn.textContent = `检测中 ${st.done || 0}/${st.total || 0}`;
+          }
+          if (st.running) toast('置信度检测还在跑，稍后再看结果', 'warn');
+          else if (st.error) toast('置信度检测失败：' + st.error, 'bad');
+          else toast('置信度检测完成', 'good');
+          await load();
+          paint();
+        } catch (e) {
+          traceBtn.disabled = false;
+          traceBtn.textContent = old;
+          toastError(e);
+        }
+      });
 
       probeBtn.addEventListener('click', async () => {
         probeBtn.disabled = true;

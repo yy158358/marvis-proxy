@@ -1,16 +1,21 @@
 # -*- coding: utf-8 -*-
-"""账号池：只用「在岗号」，不轮换。
+"""账号池：只用「在岗号」，不做自动轮换（4100404 风控自愈是唯一例外，见下）。
 
-规则只有一条：所有请求都走 ``active_account_id`` 指定的那个号（没配过、或那个号
+规则：所有请求都走 ``active_account_id`` 指定的那个号（没配过、或那个号
 已被删，就回落到最小 id 的 active 号）。要换号就在控制台「账号池」点「切到此号」。
 
 为什么不再有自动轮换：2026-12-02 按用户要求删掉 auto 模式（会话粘性 + 加权轮询 +
-401 自动 failover）。理由很直接——自动换号会把「这个号登录过期了」这类问题掩盖掉，
-日志里只剩一堆换号记录，人不知道到底哪台设备该重新登录。现在 401/403/429 都原样
-抛给调用方，由人决定切哪个号。
+401 failover）。理由很直接——自动换号会把「这个号登录过期了」这类问题掩盖掉，
+日志里只剩一堆换号记录，人不知道到底哪台设备该重新登录。现在：
+  · 401：api/openai.py 先 ensure_token 刷新一次 token 再重试（不换号），仍 401 就抛给调用方；
+  · 429：不换号，原样返回；
+  · 403/4100404：有一条自愈——先换出票通道重试，再按 id 顺序切到池里下一个正常号
+    重试一次（risk_rotate_channel / risk_switch_account，默认 true），仍不行才整池熔断
+    （risk_pause_sec），池内暂停期间回 503 risk_paused；
+  · 其它错误原样抛给调用方，由人决定切哪个号。
 
-并发限制仍然生效：单号最多 ``account_max_concurrency`` 个在途请求，打满就报 503
-（不换号）。
+并发限制仍然生效：单号最多 ``account_max_concurrency`` 个在途请求，打满报
+429 account_busy（带 Retry-After: 2），不换号。
 """
 import sys
 import json
@@ -401,8 +406,10 @@ class Pool(object):
     def pick(self, client_key="", session_id=None, respect_limit=False, exclude=None, reserve=False):
         """返回在岗号那一行，或 None。
 
-        2026-12-02 起只有手动模式：永远是在岗号，不轮换、不粘性、不 failover。
-        ``respect_limit=True`` 且这个号并发打满时返回 None，由调用方报 503 让人处理。
+        2026-12-02 起只有手动模式：永远是在岗号，不轮换、不粘性、不做通用 failover。
+        4100404 的切号重试是 api/openai.py 里 ``_switch_account()`` 调 ``switch_active()``
+        做的，不走 ``pick()``。
+        ``respect_limit=True`` 且这个号并发打满时返回 None，由调用方报 429 account_busy。
         ``reserve=True`` 会在检查并发上限的同一把锁内为所选账号预留一个在途名额；
         调用方之后必须在 finally 中调用 ``release(account_id)``，且不能再调用 acquire。
         reserve=True 即使 respect_limit=False 也会检查已配置的并发上限。

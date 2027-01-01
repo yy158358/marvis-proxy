@@ -51,9 +51,9 @@ export default {
       const notes = strip.querySelectorAll('[data-note]');
       const disabled = keys.length - enabled;
       const topKey = keys.slice().sort((a, b) => (b.uses || 0) - (a.uses || 0))[0];
-      notes[0].textContent = keys.length
-        ? `${keys.length} 把${disabled ? ` · ${disabled} 把已停用` : ''}`
-        : '一把都没有';
+      notes[0].textContent = !keys.length
+        ? '一把都没有'
+        : disabled ? `${disabled} 把已停用 · 共 ${keys.length} 把` : '全部启用';
       notes[1].textContent = topKey && topKey.uses
         ? `最多的一把用了 ${fmtInt(topKey.uses)} 次`
         : '还没有调用记录';
