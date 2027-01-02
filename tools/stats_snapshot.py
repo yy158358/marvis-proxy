@@ -31,11 +31,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATS = os.path.join(ROOT, "stats")
 HISTORY = os.path.join(STATS, "history.json")
 PAGE = os.path.join(STATS, "README.md")
-README = os.path.join(ROOT, "README.md")
-CHART_START = "<!-- stats-chart:start -->"
-CHART_END = "<!-- stats-chart:end -->"
-CHART_DAYS = 30
-CHART_BASE = "https://quickchart.io/chart"
 KEEP_DAYS = 400          # history.json 里保留多少天
 SHOW_DAYS = 30           # README 里展示多少天
 
@@ -217,63 +212,6 @@ def render(hist, snap):
     return "\n".join(lines)
 
 
-def chart_url(hist):
-    """每日累计下载的折线图地址（QuickChart 按 URL 里的数据画，仓库不放图片）。"""
-    rows = hist["days"][-CHART_DAYS:]
-    labels = [str(r.get("date") or "")[5:] for r in rows]
-    data = [int(r.get("total") or 0) for r in rows]
-    cfg = {
-        "type": "line",
-        "data": {
-            "labels": labels,
-            "datasets": [{
-                "label": "累计下载",
-                "data": data,
-                "borderColor": "#1f6feb",
-                "backgroundColor": "rgba(31,111,235,0.12)",
-                "fill": True,
-                "tension": 0.3,
-                "borderWidth": 2,
-                "pointRadius": 2,
-            }],
-        },
-        "options": {
-            "legend": {"display": False},
-            "plugins": {"datalabels": {"display": False}},
-            # y 轴不强制从 0 起，否则几百次的增长在图上几乎是一条直线
-            "scales": {"yAxes": [{"ticks": {"beginAtZero": False}}]},
-        },
-    }
-    query = urllib.parse.urlencode({
-        "c": json.dumps(cfg, ensure_ascii=False, separators=(",", ":")),
-        "w": "760", "h": "280", "bkg": "white", "f": "png",
-    })
-    return CHART_BASE + "?" + query
-
-
-def render_chart(hist):
-    """README 里的曲线图：只放一张外链图片，不写说明文字。"""
-    return "![每日累计下载](%s)" % chart_url(hist)
-
-
-def update_readme(hist):
-    try:
-        with open(README, encoding="utf-8") as fh:
-            text = fh.read()
-    except OSError as exc:
-        print("跳过 README：%s" % exc, file=sys.stderr)
-        return
-    start, end = text.find(CHART_START), text.find(CHART_END)
-    if start < 0 or end < start:
-        print("跳过 README：没找到 %s / %s 标记" % (CHART_START, CHART_END), file=sys.stderr)
-        return
-    block = CHART_START + "\n" + render_chart(hist) + "\n" + CHART_END
-    new = text[:start] + block + text[end + len(CHART_END):]
-    if new != text:
-        with open(README, "w", encoding="utf-8") as fh:
-            fh.write(new)
-
-
 def main():
     snap = collect()
     hist = save_history(load_history(), snap, today())
@@ -283,7 +221,6 @@ def main():
         fh.write("\n")
     with open(PAGE, "w", encoding="utf-8") as fh:
         fh.write(render(hist, snap))
-    update_readme(hist)
     print("总下载 %d（包 %d + 校验 %d），%d 个版本，已写入 stats/"
           % (snap["total"], snap["packages"], snap["checksums"], len(snap["versions"])))
     if not snap["traffic"]:

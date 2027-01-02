@@ -38,10 +38,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -z "$(git status --porcelain stats/ README.md)" ]; then
+          if [ -z "$(git status --porcelain stats/)" ]; then
             echo "统计没有变化，跳过提交"
             exit 0
           fi
-          git add stats/ README.md
+          git add stats/
           git commit -m "stats: 下载量快照 $(date -u +%F)"
           git push
